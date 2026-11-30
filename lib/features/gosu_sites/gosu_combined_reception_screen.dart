@@ -3,6 +3,7 @@ import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_assignee_picker.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_bucket_chips.dart';
@@ -22,8 +23,10 @@ class GosuCombinedReceptionScreen extends ConsumerStatefulWidget {
     required this.title,
     required this.fromYmd,
     required this.toYmdInclusive,
+    this.assigneeStart = GosuAssigneeStart.all,
   });
 
+  final GosuAssigneeStart assigneeStart;
   final String title;
   final String fromYmd;
   final String toYmdInclusive;
@@ -70,6 +73,45 @@ class _GosuCombinedReceptionScreenState
   Object? _error;
   _Source _source = _Source.all;
   GosuSiteBucket? _bucket;
+
+  /// null = 전체. 전화는 assigned_to, 홈페이지는 고수 '담당'.
+  String? _assignee;
+  bool _assigneeResolved = false;
+
+  bool get _useAssignee => widget.assigneeStart != GosuAssigneeStart.all;
+
+  Map<String, int> get _assigneeCounts => gosuAssigneeCounts([
+    ..._phone.map((c) => c.assignedTo),
+    ..._sites.map((s) => s.workerName),
+  ]);
+
+  List<GosuSalesCall> get _phoneShown => _phone
+      .where((c) => gosuMatchesAssignee(c.assignedTo, _assignee))
+      .toList();
+  List<GosuSite> get _sitesShown => _sites
+      .where((s) => gosuMatchesAssignee(s.workerName, _assignee))
+      .toList();
+
+  Future<void> _pickAssignee({bool force = true}) async {
+    final counts = _assigneeCounts;
+    final login = ref.read(authControllerProvider)?.name;
+    if (!force) {
+      final mine = gosuDefaultAssignee(login, counts);
+      if (mine != kGosuAllAssignees) {
+        setState(() => _assignee = mine);
+        return;
+      }
+    }
+    final picked = await showGosuAssigneeSheet(
+      context,
+      title: '${widget.title} 담당자 선택',
+      counts: counts,
+      loginName: login,
+      current: _assignee,
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _assignee = picked == kGosuAllAssignees ? null : picked);
+  }
 
   @override
   void initState() {
@@ -131,6 +173,10 @@ class _GosuCombinedReceptionScreenState
         _error = null;
       });
       ref.invalidate(gosuSiteCountsProvider);
+      if (_useAssignee && !_assigneeResolved) {
+        _assigneeResolved = true;
+        _pickAssignee(force: widget.assigneeStart == GosuAssigneeStart.pick);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -142,8 +188,8 @@ class _GosuCombinedReceptionScreenState
 
   /// 출처 필터만 적용한 전체 (상태 칩 건수용).
   List<_Entry> get _sourced => [
-    if (_source != _Source.homepage) ..._phone.map(_Entry.phone),
-    if (_source != _Source.phone) ..._sites.map(_Entry.site),
+    if (_source != _Source.homepage) ..._phoneShown.map(_Entry.phone),
+    if (_source != _Source.phone) ..._sitesShown.map(_Entry.site),
   ];
 
   /// 접수중 → 접수완료 → 취소·종료, 같은 묶음은 최근 접수가 위.
@@ -187,6 +233,8 @@ class _GosuCombinedReceptionScreenState
     final scheme = Theme.of(context).colorScheme;
     final accent = AppTokens.gosuAccent(scheme);
     final entries = _entries;
+    final phone = _phoneShown;
+    final sites = _sitesShown;
     final range = widget.fromYmd == widget.toYmdInclusive
         ? widget.fromYmd
         : '${widget.fromYmd} ~ ${widget.toYmdInclusive}';
@@ -222,9 +270,17 @@ class _GosuCombinedReceptionScreenState
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
                 children: [
+                  if (_useAssignee) ...[
+                    GosuAssigneeChip(
+                      assignee: _assignee ?? kGosuAllAssignees,
+                      count: phone.length + sites.length,
+                      onTap: _pickAssignee,
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                   Text(
-                    '$range · 전화 ${_phone.length} · 홈페이지 ${_sites.length}'
-                    '${_sites.isEmpty ? '' : ' (${GosuSiteBucket.values.map((b) => '${gosuSiteBucketLabel(b)} ${_sites.where((x) => gosuSiteBucket(x) == b).length}').join(' · ')})'}'
+                    '$range · 전화 ${phone.length} · 홈페이지 ${sites.length}'
+                    '${sites.isEmpty ? '' : ' (${GosuSiteBucket.values.map((b) => '${gosuSiteBucketLabel(b)} ${sites.where((x) => gosuSiteBucket(x) == b).length}').join(' · ')})'}'
                     '${_syncing ? ' · 고수에서 가져오는 중…' : ''}',
                     style: TextStyle(
                       fontSize: 12.5,
@@ -236,9 +292,9 @@ class _GosuCombinedReceptionScreenState
                     spacing: 8,
                     children: [
                       for (final (s, label) in [
-                        (_Source.all, '전체 ${_phone.length + _sites.length}'),
-                        (_Source.phone, '전화 ${_phone.length}'),
-                        (_Source.homepage, '홈페이지 ${_sites.length}'),
+                        (_Source.all, '전체 ${phone.length + sites.length}'),
+                        (_Source.phone, '전화 ${phone.length}'),
+                        (_Source.homepage, '홈페이지 ${sites.length}'),
                       ])
                         ChoiceChip(
                           label: Text(label),
@@ -256,9 +312,13 @@ class _GosuCombinedReceptionScreenState
                   ),
                   const SizedBox(height: 8),
                   if (entries.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 48),
-                      child: AppEmpty(message: '접수가 없습니다.'),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 48),
+                      child: AppEmpty(
+                        message: _assignee == null
+                            ? '접수가 없습니다.'
+                            : '$_assignee 담당 접수가 없습니다.',
+                      ),
                     ),
                   for (final (i, e) in entries.indexed) ...[
                     if (i == 0 || entries[i - 1].bucket != e.bucket)

@@ -8,6 +8,7 @@ import 'package:coad_customer_calls/features/gosu_sites/gosu_site_list_screen.da
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_visit_calendar_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_widgets.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_calendar_screen.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_assignee_picker.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_list_screen.dart';
 import 'package:coad_customer_calls/features/home/gosu_today_desk.dart';
 import 'package:coad_customer_calls/features/home/home_providers.dart';
@@ -62,6 +63,7 @@ class GosuHomePanel extends ConsumerWidget {
     required String title,
     String? fromYmd,
     String? toYmdInclusive,
+    GosuAssigneeStart assigneeStart = GosuAssigneeStart.all,
   }) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -70,9 +72,30 @@ class GosuHomePanel extends ConsumerWidget {
           title: title,
           fromYmd: fromYmd,
           toYmdInclusive: toYmdInclusive,
+          assigneeStart: assigneeStart,
         ),
       ),
     );
+  }
+
+  Future<void> _openReception(
+    BuildContext context,
+    WidgetRef ref,
+    (String, String) range,
+    GosuAssigneeStart start,
+  ) {
+    return Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => GosuCombinedReceptionScreen(
+              title: receptionLabel,
+              fromYmd: range.$1,
+              toYmdInclusive: range.$2,
+              assigneeStart: start,
+            ),
+          ),
+        )
+        .then((_) => ref.invalidate(gosuSiteReceivedCountProvider));
   }
 
   @override
@@ -101,17 +124,10 @@ class GosuHomePanel extends ConsumerWidget {
                 subtitle: '전화 ${counts.periodReception} · 홈페이지 $siteCount',
                 icon: Icons.today_rounded,
                 count: counts.periodReception + siteCount,
-                onTap: () => Navigator.of(context)
-                    .push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => GosuCombinedReceptionScreen(
-                          title: receptionLabel,
-                          fromYmd: range.$1,
-                          toYmdInclusive: range.$2,
-                        ),
-                      ),
-                    )
-                    .then((_) => ref.invalidate(gosuSiteReceivedCountProvider)),
+                onTap: () =>
+                    _openReception(context, ref, range, GosuAssigneeStart.mine),
+                onLongPress: () =>
+                    _openReception(context, ref, range, GosuAssigneeStart.pick),
               ),
             ),
             const SizedBox(width: 10),
@@ -127,6 +143,15 @@ class GosuHomePanel extends ConsumerWidget {
                   title: updatedLabel,
                   fromYmd: range.$1,
                   toYmdInclusive: range.$2,
+                  assigneeStart: GosuAssigneeStart.mine,
+                ),
+                onLongPress: () => _openList(
+                  context,
+                  mode: GosuListMode.updatedRange,
+                  title: updatedLabel,
+                  fromYmd: range.$1,
+                  toYmdInclusive: range.$2,
+                  assigneeStart: GosuAssigneeStart.pick,
                 ),
               ),
             ),
@@ -146,6 +171,13 @@ class GosuHomePanel extends ConsumerWidget {
                   context,
                   mode: GosuListMode.awaitingFollowUp,
                   title: '팔로업중',
+                  assigneeStart: GosuAssigneeStart.mine,
+                ),
+                onLongPress: () => _openList(
+                  context,
+                  mode: GosuListMode.awaitingFollowUp,
+                  title: '팔로업중',
+                  assigneeStart: GosuAssigneeStart.pick,
                 ),
               ),
             ),
@@ -163,6 +195,15 @@ class GosuHomePanel extends ConsumerWidget {
                   title: followLabel,
                   fromYmd: range.$1,
                   toYmdInclusive: range.$2,
+                  assigneeStart: GosuAssigneeStart.mine,
+                ),
+                onLongPress: () => _openList(
+                  context,
+                  mode: GosuListMode.followRange,
+                  title: followLabel,
+                  fromYmd: range.$1,
+                  toYmdInclusive: range.$2,
+                  assigneeStart: GosuAssigneeStart.pick,
                 ),
               ),
             ),

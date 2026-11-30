@@ -14,6 +14,7 @@ import 'package:coad_customer_calls/features/gosu_calls/gosu_choice_chip.dart';
 import 'package:coad_customer_calls/models/gosu_sales_call.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_assignee_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,9 +27,11 @@ class GosuCallListScreen extends ConsumerStatefulWidget {
     this.title,
     this.fromYmd,
     this.toYmdInclusive,
+    this.assigneeStart = GosuAssigneeStart.all,
   });
 
   final GosuListMode mode;
+  final GosuAssigneeStart assigneeStart;
   final String? title;
   final String? fromYmd;
   final String? toYmdInclusive;
@@ -49,6 +52,45 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
   int _offset = 0;
   int _generation = 0;
   late GosuWorkflowFilter _workflowFilter;
+
+  /// null = 전체.
+  String? _assignee;
+  bool _assigneeResolved = false;
+
+  bool get _useAssignee => widget.assigneeStart != GosuAssigneeStart.all;
+
+  Map<String, int> get _assigneeCounts =>
+      gosuAssigneeCounts(_items.map((r) => r.assignedTo));
+
+  Future<void> _pickAssignee({bool force = true}) async {
+    final counts = _assigneeCounts;
+    final login = ref.read(authControllerProvider)?.name;
+    if (!force) {
+      final mine = gosuDefaultAssignee(login, counts);
+      if (mine != kGosuAllAssignees) {
+        setState(() => _assignee = mine);
+        return;
+      }
+    }
+    final picked = await showGosuAssigneeSheet(
+      context,
+      title: '$_title 담당자 선택',
+      counts: counts,
+      loginName: login,
+      current: _assignee,
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _assignee = picked == kGosuAllAssignees ? null : picked);
+  }
+
+  void _resolveAssigneeOnce() {
+    if (!_useAssignee || _assigneeResolved) return;
+    _assigneeResolved = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _pickAssignee(force: widget.assigneeStart == GosuAssigneeStart.pick);
+    });
+  }
 
   bool get _isAllCatalog => widget.mode == GosuListMode.all;
 
@@ -125,6 +167,8 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
             mode: widget.mode,
             fromYmd: widget.fromYmd,
             toYmdInclusive: widget.toYmdInclusive,
+            // 담당자로 거르면 한 페이지만으론 건수가 틀어지므로 넉넉히.
+            limit: _useAssignee ? 1000 : null,
           );
       if (!mounted || gen != _generation) return;
       setState(() {
@@ -133,6 +177,7 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
         _offset = page.items.length;
         _loading = false;
       });
+      _resolveAssigneeOnce();
     } catch (e) {
       if (!mounted || gen != _generation) return;
       setState(() {
@@ -153,6 +198,7 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
             fromYmd: widget.fromYmd,
             toYmdInclusive: widget.toYmdInclusive,
             offset: _offset,
+            limit: _useAssignee ? 1000 : null,
           );
       if (!mounted) return;
       setState(() {
@@ -180,11 +226,18 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
     };
   }
 
+  List<GosuSalesCall> get _assigneeRows => _assignee == null
+      ? _items
+      : _items
+            .where((r) => gosuMatchesAssignee(r.assignedTo, _assignee))
+            .toList();
+
   List<GosuSalesCall> get _filtered {
     final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return _items;
+    final base = _assigneeRows;
+    if (q.isEmpty) return base;
     final digits = q.replaceAll(RegExp(r'\D'), '');
-    return _items.where((row) {
+    return base.where((row) {
       final hay =
           '${row.displayName} ${row.displayPhone} ${row.inquiryContent ?? ''} ${row.displayRegion} ${row.assignedTo ?? ''} ${row.productCategoryName ?? ''} ${row.inquiryKind ?? ''} ${row.inquiryMethodName ?? ''}'
               .toLowerCase();
@@ -283,6 +336,15 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
               ),
             ),
           ),
+          if (_useAssignee && !_loading && _error == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: GosuAssigneeChip(
+                assignee: _assignee ?? kGosuAllAssignees,
+                count: _assigneeRows.length,
+                onTap: _pickAssignee,
+              ),
+            ),
           if (_hasWorkflowFilters) _buildWorkflowFilters(scheme),
           Expanded(
             child: _loading
@@ -297,6 +359,8 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
                     icon: Icons.phone_disabled_outlined,
                     message: _items.isEmpty
                         ? '등록된 자동문의고수 접수 건이 없습니다.'
+                        : _query.trim().isEmpty && _assignee != null
+                        ? '$_assignee 담당 건이 없습니다.'
                         : '검색 결과가 없습니다.',
                   )
                 : rows.isEmpty && !_splitView
@@ -552,7 +616,9 @@ class _GosuCallTile extends StatelessWidget {
                   if ((row.inquiryMethodName ?? '').trim().isNotEmpty)
                     GosuNamedBadge(
                       label: row.inquiryMethodName!.trim(),
-                      colorHex: gosuInquiryMethodColorHex(row.inquiryMethodName),
+                      colorHex: gosuInquiryMethodColorHex(
+                        row.inquiryMethodName,
+                      ),
                     ),
                 ],
               ),

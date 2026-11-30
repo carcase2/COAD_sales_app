@@ -325,12 +325,16 @@ class SupportHubTile extends StatelessWidget {
     required this.onTap,
     this.count,
     this.alert = false,
+    this.onLongPress,
   });
 
   final String title;
   final String subtitle;
   final IconData icon;
   final VoidCallback onTap;
+
+  /// 길게 누르기 (예: 담당자 선택).
+  final VoidCallback? onLongPress;
   final int? count;
   final bool alert;
 
@@ -351,6 +355,12 @@ class SupportHubTile extends StatelessWidget {
           HapticFeedback.selectionClick();
           onTap();
         },
+        onLongPress: onLongPress == null
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                onLongPress!();
+              },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
           child: Column(
