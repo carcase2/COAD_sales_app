@@ -67,6 +67,60 @@ bool isGosuFollowDueInRange(
   return ymd.compareTo(fromYmd) >= 0 && ymd.compareTo(toYmdInclusive) <= 0;
 }
 
+/// 팔로업 예정일이 오늘 기준 어디에 있는지.
+enum GosuFollowDue { overdue, today, upcoming, none }
+
+/// 종료 건·예정일 없는 건은 [GosuFollowDue.none].
+GosuFollowDue gosuFollowDueOf(GosuSalesCall row, String todayYmd) {
+  if (!isGosuCalendarScheduled(row)) return GosuFollowDue.none;
+  final c = row.followCalendarDateKey.compareTo(todayYmd);
+  if (c < 0) return GosuFollowDue.overdue;
+  if (c == 0) return GosuFollowDue.today;
+  return GosuFollowDue.upcoming;
+}
+
+/// 예정일 - 오늘 (일). 지났으면 음수, 예정일이 없거나 날짜가 아니면 null.
+int? gosuFollowDueDiffDays(GosuSalesCall row, String todayYmd) {
+  if (!isGosuCalendarScheduled(row)) return null;
+  final due = DateTime.tryParse(row.followCalendarDateKey);
+  final today = DateTime.tryParse(todayYmd);
+  if (due == null || today == null) return null;
+  return DateTime.utc(due.year, due.month, due.day)
+      .difference(DateTime.utc(today.year, today.month, today.day))
+      .inDays;
+}
+
+/// 목록·달력 배지 문구 — `3일 지남` / `오늘` / `내일` / `D-5`.
+String gosuFollowDueLabel(GosuSalesCall row, String todayYmd) {
+  if (isGosuClosed(row)) return '';
+  final diff = gosuFollowDueDiffDays(row, todayYmd);
+  if (diff == null) return '예정일 없음';
+  if (diff < 0) return '${-diff}일 지남';
+  if (diff == 0) return '오늘';
+  if (diff == 1) return '내일';
+  return 'D-$diff';
+}
+
+/// 예정일 빠른 순(지난 건 → 오늘 → 예정), 예정일 없는 건은 맨 뒤.
+int compareGosuFollowDue(GosuSalesCall a, GosuSalesCall b) {
+  final ak = isGosuCalendarScheduled(a) ? a.followCalendarDateKey : '';
+  final bk = isGosuCalendarScheduled(b) ? b.followCalendarDateKey : '';
+  if (ak.isEmpty && bk.isEmpty) return 0;
+  if (ak.isEmpty) return 1;
+  if (bk.isEmpty) return -1;
+  return ak.compareTo(bk);
+}
+
+/// [compareGosuFollowDue] 순으로 정렬하되 같은 예정일끼리는 원래 순서를 유지.
+List<GosuSalesCall> sortGosuByFollowDue(Iterable<GosuSalesCall> rows) {
+  final indexed = rows.indexed.toList()
+    ..sort((a, b) {
+      final c = compareGosuFollowDue(a.$2, b.$2);
+      return c != 0 ? c : a.$1.compareTo(b.$1);
+    });
+  return [for (final e in indexed) e.$2];
+}
+
 /// 고수 접수 담당자 칩. 인트라넷과 같이 자동문의고수 부서 + 이미 지정된 이름.
 List<String> gosuAssigneeChoices({
   required Iterable<String> departmentNames,

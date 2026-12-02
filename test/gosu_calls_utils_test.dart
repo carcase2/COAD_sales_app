@@ -106,6 +106,45 @@ void main() {
     );
   });
 
+  test('팔로업 예정일 상태·배지 문구', () {
+    const today = '2026-12-02';
+    final overdue = _call(nextScheduledDate: '2026-11-29');
+    final due = _call(nextScheduledDate: '2026-12-02T00:00:00');
+    final tomorrow = _call(nextScheduledDate: '2026-12-03');
+    final later = _call(nextScheduledDate: '2027-01-01');
+    final none = _call();
+    final closed = _call(
+      followUp: kGosuProgressClosed,
+      nextScheduledDate: '2026-12-02',
+    );
+    expect(gosuFollowDueOf(overdue, today), GosuFollowDue.overdue);
+    expect(gosuFollowDueOf(due, today), GosuFollowDue.today);
+    expect(gosuFollowDueOf(tomorrow, today), GosuFollowDue.upcoming);
+    expect(gosuFollowDueOf(none, today), GosuFollowDue.none);
+    expect(gosuFollowDueOf(closed, today), GosuFollowDue.none);
+    expect(gosuFollowDueLabel(overdue, today), '3일 지남');
+    expect(gosuFollowDueLabel(due, today), '오늘');
+    expect(gosuFollowDueLabel(tomorrow, today), '내일');
+    expect(gosuFollowDueLabel(later, today), 'D-30');
+    expect(gosuFollowDueLabel(none, today), '예정일 없음');
+    expect(gosuFollowDueLabel(closed, today), '');
+  });
+
+  test('팔로업중 목록은 예정일 빠른 순, 예정일 없는 건은 뒤', () {
+    final rows = [
+      _call(),
+      _call(nextScheduledDate: '2026-12-10'),
+      _call(nextScheduledDate: '2026-11-29'),
+      _call(nextScheduledDate: '2026-12-02'),
+    ]..sort(compareGosuFollowDue);
+    expect(rows.map((r) => r.followCalendarDateKey).toList(), [
+      '2026-11-29',
+      '2026-12-02',
+      '2026-12-10',
+      '',
+    ]);
+  });
+
   test('담당자 칩은 자동문의고수 부서만 두고 빈 값은 뺀다', () {
     expect(
       gosuAssigneeChoices(departmentNames: const ['정은실', '운영팀', '', '김민주']),

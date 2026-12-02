@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:coad_customer_calls/core/constants/app_meta.dart';
 import 'package:coad_customer_calls/core/constants/gosu_appsheet.dart';
+import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/widgets/search_highlight_text.dart';
 import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_calendar_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_create_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_choice_chip.dart';
@@ -28,7 +30,11 @@ class GosuCallListScreen extends ConsumerStatefulWidget {
     this.fromYmd,
     this.toYmdInclusive,
     this.assigneeStart = GosuAssigneeStart.all,
+    this.initialAssignee,
   });
+
+  /// 달력에서 고른 담당자를 그대로 이어받는다 ('전체'·null 이면 전체).
+  final String? initialAssignee;
 
   final GosuListMode mode;
   final GosuAssigneeStart assigneeStart;
@@ -53,11 +59,16 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
   int _generation = 0;
   late GosuWorkflowFilter _workflowFilter;
 
+  /// 예정일 필터 (팔로업중·기존진행중). null = 전체.
+  GosuFollowDue? _dueFilter;
+
   /// null = 전체.
   String? _assignee;
   bool _assigneeResolved = false;
 
-  bool get _useAssignee => widget.assigneeStart != GosuAssigneeStart.all;
+  bool get _useAssignee =>
+      widget.assigneeStart != GosuAssigneeStart.all ||
+      widget.initialAssignee != null;
 
   Map<String, int> get _assigneeCounts =>
       gosuAssigneeCounts(_items.map((r) => r.assignedTo));
@@ -85,6 +96,10 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
 
   void _resolveAssigneeOnce() {
     if (!_useAssignee || _assigneeResolved) return;
+    if (widget.initialAssignee != null) {
+      _assigneeResolved = true;
+      return;
+    }
     _assigneeResolved = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -115,6 +130,12 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
     _ => false,
   };
 
+  /// 종료 전 건만 모이는 목록 — 예정일(지연·오늘·예정·없음)로 한 번 더 거른다.
+  bool get _showDueFilters => switch (widget.mode) {
+    GosuListMode.awaitingFollowUp || GosuListMode.activeFollowUp => true,
+    _ => false,
+  };
+
   bool get _showClosedFilter => switch (widget.mode) {
     GosuListMode.todayReception ||
     GosuListMode.dateRange ||
@@ -133,6 +154,10 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
       _ when _hasWorkflowFilters => GosuWorkflowFilter.received,
       _ => GosuWorkflowFilter.all,
     };
+    final initialAssignee = widget.initialAssignee?.trim() ?? '';
+    if (initialAssignee.isNotEmpty && initialAssignee != kGosuAllAssignees) {
+      _assignee = initialAssignee;
+    }
     _listController.addListener(_onScroll);
     _reload();
   }
@@ -153,10 +178,11 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
     }
   }
 
-  Future<void> _reload() async {
+  /// [silent] — 상세에서 돌아왔을 때처럼 목록을 비우지 않고 조용히 갱신.
+  Future<void> _reload({bool silent = false}) async {
     final gen = ++_generation;
     setState(() {
-      _loading = true;
+      _loading = !silent;
       _error = null;
       _offset = 0;
     });
@@ -180,6 +206,7 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
       _resolveAssigneeOnce();
     } catch (e) {
       if (!mounted || gen != _generation) return;
+      if (silent) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -233,6 +260,14 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
             .toList();
 
   List<GosuSalesCall> get _filtered {
+    final due = _showDueFilters ? _dueFilter : null;
+    if (due == null) return _searched;
+    final today = todayYmdSeoul();
+    return _searched.where((r) => gosuFollowDueOf(r, today) == due).toList();
+  }
+
+  /// 담당자·검색어까지만 적용 (예정일 필터 전).
+  List<GosuSalesCall> get _searched {
     final q = _query.trim().toLowerCase();
     final base = _assigneeRows;
     if (q.isEmpty) return base;
@@ -275,7 +310,19 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
         builder: (_) => GosuCallDetailScreen(id: row.id, initial: row),
       ),
     );
-    if (changed == true && mounted) await _reload();
+    if (!mounted) return;
+    // 상세에서 팔로업을 저장해도 pop 결과는 null 이라 항상 갱신한다.
+    await _reload(silent: changed != true);
+  }
+
+  void _openCalendar() {
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(builder: (_) => const GosuCalendarScreen()),
+        )
+        .then((_) {
+          if (mounted) _reload(silent: true);
+        });
   }
 
   Future<void> _openCreate() async {
@@ -297,6 +344,11 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
       appBar: AppBar(
         title: Text(_title),
         actions: [
+          IconButton(
+            tooltip: '팔로업 달력',
+            onPressed: _openCalendar,
+            icon: const Icon(Icons.calendar_month_rounded),
+          ),
           IconButton(
             tooltip: '새로고침',
             onPressed: _reload,
@@ -346,6 +398,8 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
               ),
             ),
           if (_hasWorkflowFilters) _buildWorkflowFilters(scheme),
+          if (_showDueFilters && !_loading && _error == null)
+            _buildDueFilters(scheme),
           Expanded(
             child: _loading
                 ? const AppLoading(message: '자동문의고수 목록을 불러오는 중…')
@@ -359,6 +413,8 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
                     icon: Icons.phone_disabled_outlined,
                     message: _items.isEmpty
                         ? '등록된 자동문의고수 접수 건이 없습니다.'
+                        : _dueFilter != null && _searched.isNotEmpty
+                        ? '해당 예정일 건이 없습니다.'
                         : _query.trim().isEmpty && _assignee != null
                         ? '$_assignee 담당 건이 없습니다.'
                         : '검색 결과가 없습니다.',
@@ -445,6 +501,47 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDueFilters(ColorScheme scheme) {
+    final today = todayYmdSeoul();
+    final counts = <GosuFollowDue, int>{};
+    for (final r in _searched) {
+      final d = gosuFollowDueOf(r, today);
+      counts[d] = (counts[d] ?? 0) + 1;
+    }
+    const chips = <(GosuFollowDue, String, Color)>[
+      (GosuFollowDue.overdue, '지연', Color(0xFFDC2626)),
+      (GosuFollowDue.today, '오늘', Color(0xFFD97706)),
+      (GosuFollowDue.upcoming, '예정', Color(0xFF0284C7)),
+      (GosuFollowDue.none, '예정일 없음', Color(0xFF64748B)),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          for (final chip in chips)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilterChip(
+                label: Text('${chip.$2} ${counts[chip.$1] ?? 0}'),
+                selected: _dueFilter == chip.$1,
+                showCheckmark: false,
+                selectedColor: chip.$3,
+                side: BorderSide(color: chip.$3.withValues(alpha: 0.5)),
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12.5,
+                  color: _dueFilter == chip.$1 ? Colors.white : chip.$3,
+                ),
+                onSelected: (on) =>
+                    setState(() => _dueFilter = on ? chip.$1 : null),
+              ),
+            ),
         ],
       ),
     );
@@ -645,10 +742,101 @@ class _GosuCallTile extends StatelessWidget {
                   style: const TextStyle(fontSize: 13, height: 1.3),
                 ),
               ],
+              if (!isGosuClosed(row)) ...[
+                const SizedBox(height: 8),
+                GosuFollowDueLine(row: row),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// `3일 지남 · 11월 29일 (일) · 2차 팔로업` 한 줄 + 마지막 팔로업 내용.
+class GosuFollowDueLine extends StatelessWidget {
+  const GosuFollowDueLine({super.key, required this.row, this.showLast = true});
+
+  final GosuSalesCall row;
+  final bool showLast;
+
+  static Color colorOf(GosuFollowDue due) => switch (due) {
+    GosuFollowDue.overdue => const Color(0xFFDC2626),
+    GosuFollowDue.today => const Color(0xFFD97706),
+    GosuFollowDue.upcoming => const Color(0xFF0284C7),
+    GosuFollowDue.none => const Color(0xFF64748B),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final today = todayYmdSeoul();
+    final due = gosuFollowDueOf(row, today);
+    final color = colorOf(due);
+    final ymd = row.followCalendarDateKey;
+    final last = (row.followUpContent ?? '').trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    due == GosuFollowDue.none
+                        ? Icons.event_busy_rounded
+                        : Icons.event_rounded,
+                    size: 13,
+                    color: color,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    gosuFollowDueLabel(row, today),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                [
+                  if (due != GosuFollowDue.none) formatYmdFlowLabelKo(ymd),
+                  gosuStageLabel(row.callStage),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (showLast && last.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            '↳ $last',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ],
     );
   }
 }
