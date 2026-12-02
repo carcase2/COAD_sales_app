@@ -223,14 +223,20 @@ class BusinessCardRepository {
     if (q.isNotEmpty) {
       final like = '%${_sanitizeSearch(q)}%';
       final digits = normalizePhoneDigits(q);
+      // 메모·노트는 business_card_comments 에 있어 search_text 에 없다 — 본문이 맞는 명함 id를 더한다.
+      final memoIds = await _cardIdsWithMemo(like);
+      final memoOr = memoIds.isEmpty ? '' : ',id.in.(${memoIds.join(',')})';
       if (digits.length >= 4) {
         request = request.or(
           'search_text.ilike.$like,'
           'mobile_phone.ilike.%$digits%,'
           'office_phone.ilike.%$digits%,'
           'fax_phone.ilike.%$digits%,'
-          'address.ilike.$like',
+          'address.ilike.$like'
+          '$memoOr',
         );
+      } else if (memoOr.isNotEmpty) {
+        request = request.or('search_text.ilike.$like$memoOr');
       } else {
         request = request.ilike('search_text', like);
       }
@@ -240,9 +246,13 @@ class BusinessCardRepository {
     final ordered = switch (sort) {
       BusinessCardSort.recent => request.order('updated_at', ascending: false),
       BusinessCardSort.name =>
-        request.order('name', ascending: true).order('company', ascending: true),
+        request
+            .order('name', ascending: true)
+            .order('company', ascending: true),
       BusinessCardSort.company =>
-        request.order('company', ascending: true).order('name', ascending: true),
+        request
+            .order('company', ascending: true)
+            .order('name', ascending: true),
     };
     final rows = await ordered.range(offset, offset + limit - 1);
 
@@ -255,6 +265,27 @@ class BusinessCardRepository {
       items: items,
       hasMore: List<dynamic>.from(rows).length >= limit,
     );
+  }
+
+  /// 메모(댓글) 본문이 [like] 에 맞는 명함 id. 공개 범위는 명함 쪽 필터가 다시 거른다.
+  /// 실패해도 검색 자체는 되도록 빈 목록.
+  Future<List<String>> _cardIdsWithMemo(String like) async {
+    try {
+      final rows = await _client
+          .from('business_card_comments')
+          .select('card_id')
+          .isFilter('deleted_at', null)
+          .ilike('body', like)
+          .order('created_at', ascending: false)
+          .limit(300);
+      return {
+        for (final r in List<Map<String, dynamic>>.from(rows))
+          if ((r['card_id']?.toString() ?? '').isNotEmpty)
+            _sanitizeOrValue(r['card_id'].toString()),
+      }.where((id) => id.isNotEmpty).toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<BusinessCard> getById({

@@ -6,6 +6,7 @@ import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/widgets/search_highlight_text.dart';
+import 'package:coad_customer_calls/features/business_cards/business_card_batch_screen.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_detail_screen.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_edit_screen.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_widgets.dart';
@@ -24,7 +25,8 @@ class BusinessCardListScreen extends ConsumerStatefulWidget {
       _BusinessCardListScreenState();
 }
 
-class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen> {
+class _BusinessCardListScreenState
+    extends ConsumerState<BusinessCardListScreen> {
   final _queryCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   Timer? _debounce;
@@ -92,12 +94,9 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
       _activeQuery = _queryCtrl.text.trim();
     });
     try {
-      final result = await ref.read(businessCardRepositoryProvider).list(
-            user: user,
-            query: _activeQuery,
-            filter: _filter,
-            sort: _sort,
-          );
+      final result = await ref
+          .read(businessCardRepositoryProvider)
+          .list(user: user, query: _activeQuery, filter: _filter, sort: _sort);
       if (!mounted || seq != _requestSeq) return;
       setState(() {
         _items = result.items;
@@ -119,7 +118,9 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
     final seq = _requestSeq;
     setState(() => _loadingMore = true);
     try {
-      final result = await ref.read(businessCardRepositoryProvider).list(
+      final result = await ref
+          .read(businessCardRepositoryProvider)
+          .list(
             user: user,
             query: _activeQuery,
             filter: _filter,
@@ -139,8 +140,71 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
     }
   }
 
-  Future<void> _openCreate() async {
+  /// 명함 등록 버튼: 한 장(촬영·인식 후 확인) 또는 여러 장 한꺼번에.
+  Future<void> _chooseCreate() async {
     HapticFeedback.selectionClick();
+    final batch = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.add_card_outlined),
+              title: const Text('한 장 등록'),
+              subtitle: const Text('촬영·인식 후 내용을 확인하고 저장'),
+              onTap: () => Navigator.pop(ctx, false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.collections_outlined),
+              title: const Text('여러 장 한번에 등록'),
+              subtitle: Text('앨범에서 명함 사진을 최대 $kBusinessCardBatchMax장 골라 일괄 인식'),
+              onTap: () => Navigator.pop(ctx, true),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || batch == null) return;
+    if (batch) {
+      await _openBatch();
+    } else {
+      await _openCreate();
+    }
+  }
+
+  Future<void> _openBatch() async {
+    final List<String> paths;
+    try {
+      paths = await pickBusinessCardImages();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('사진을 불러오지 못했습니다: ${koreanErrorMessage(e)}')),
+      );
+      return;
+    }
+    if (paths.isEmpty || !mounted) return;
+    if (paths.length > kBusinessCardBatchMax) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '한 번에 $kBusinessCardBatchMax장까지 — 앞의 $kBusinessCardBatchMax장만 등록합니다.',
+          ),
+        ),
+      );
+    }
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => BusinessCardBatchScreen(imagePaths: paths),
+      ),
+    );
+    if (saved == true && mounted) unawaited(_reload());
+  }
+
+  Future<void> _openCreate() async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const BusinessCardEditScreen()),
     );
@@ -150,7 +214,8 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
   Future<void> _openDetail(BusinessCard card) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => BusinessCardDetailScreen(cardId: card.id, initial: card),
+        builder: (_) =>
+            BusinessCardDetailScreen(cardId: card.id, initial: card),
       ),
     );
     if (changed == true && mounted) unawaited(_reload());
@@ -175,7 +240,7 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
       ),
       floatingActionButton: user != null && canAccessBusinessCards(user)
           ? FloatingActionButton.extended(
-              onPressed: _openCreate,
+              onPressed: _chooseCreate,
               icon: const Icon(Icons.add_card_outlined),
               label: const Text('명함 등록'),
             )
@@ -186,7 +251,7 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             child: SearchBar(
               controller: _queryCtrl,
-              hintText: '이름 · 회사 · 번호 · 팩스 · 주소 · 등록자',
+              hintText: '이름 · 회사 · 번호 · 주소 · 메모 · 등록자',
               leading: const Icon(Icons.search_rounded, size: 20),
               trailing: _queryCtrl.text.isEmpty
                   ? null
@@ -335,7 +400,9 @@ class _BusinessCardListScreenState extends ConsumerState<BusinessCardListScreen>
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: AppEmpty(
                 icon: Icons.contact_page_outlined,
-                message: _activeQuery.isEmpty ? '등록된 명함이 없습니다.' : '검색 결과가 없습니다.',
+                message: _activeQuery.isEmpty
+                    ? '등록된 명함이 없습니다.'
+                    : '검색 결과가 없습니다.',
                 detail: _activeQuery.isEmpty
                     ? '명함을 촬영하면 이름·전화번호가 자동으로 채워집니다.'
                     : null,
