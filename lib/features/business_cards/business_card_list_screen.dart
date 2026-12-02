@@ -10,6 +10,7 @@ import 'package:coad_customer_calls/features/business_cards/business_card_batch_
 import 'package:coad_customer_calls/features/business_cards/business_card_detail_screen.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_edit_screen.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_widgets.dart';
+import 'package:coad_customer_calls/models/app_user.dart';
 import 'package:coad_customer_calls/models/business_card.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
@@ -39,6 +40,10 @@ class _BusinessCardListScreenState
   bool _hasMore = false;
   Object? _error;
   String _activeQuery = '';
+
+  /// 탭별 건수(검색어 반영). 못 불러온 탭은 숫자 없이 보인다.
+  Map<BusinessCardListFilter, int> _counts = const {};
+  int _countSeq = 0;
 
   /// 빠르게 타이핑하면 늦게 온 이전 검색이 최신 결과를 덮는다 — 마지막 요청만 반영.
   int _requestSeq = 0;
@@ -93,6 +98,7 @@ class _BusinessCardListScreenState
       _error = null;
       _activeQuery = _queryCtrl.text.trim();
     });
+    unawaited(_reloadCounts(user, _activeQuery));
     try {
       final result = await ref
           .read(businessCardRepositoryProvider)
@@ -110,6 +116,17 @@ class _BusinessCardListScreenState
         _loading = false;
       });
     }
+  }
+
+  Future<void> _reloadCounts(AppUser user, String query) async {
+    final seq = ++_countSeq;
+    try {
+      final counts = await ref
+          .read(businessCardRepositoryProvider)
+          .countByFilter(user: user, query: query);
+      if (!mounted || seq != _countSeq) return;
+      setState(() => _counts = counts);
+    } catch (_) {}
   }
 
   Future<void> _loadMore() async {
@@ -362,8 +379,9 @@ class _BusinessCardListScreenState
     ColorScheme scheme,
   ) {
     final selected = _filter == value;
+    final count = _counts[value];
     return FilterChip(
-      label: Text(label),
+      label: Text(count == null ? label : '$label $count'),
       selected: selected,
       onSelected: (_) {
         HapticFeedback.selectionClick();

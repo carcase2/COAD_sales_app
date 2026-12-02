@@ -194,53 +194,16 @@ class BusinessCardRepository {
       throw ApiException('명함 수첩 권한이 없습니다.');
     }
 
-    var request = _client
-        .from('business_cards')
-        .select('*, business_card_comments(id, deleted_at)')
-        .isFilter('deleted_at', null);
-
-    final admin = isAppAdmin(user);
-    final safeId = _sanitizeOrValue(user.id);
-
-    switch (filter) {
-      case BusinessCardListFilter.mine:
-        request = request.eq('created_by', user.id);
-      case BusinessCardListFilter.privateOnly:
-        request = request.eq('visibility', 'private');
-        if (!admin) request = request.eq('created_by', user.id);
-      case BusinessCardListFilter.blacklisted:
-        request = request.eq('is_blacklisted', true);
-        if (!admin && safeId.isNotEmpty) {
-          request = request.or('visibility.eq.team,created_by.eq.$safeId');
-        }
-      case BusinessCardListFilter.all:
-        if (!admin && safeId.isNotEmpty) {
-          request = request.or('visibility.eq.team,created_by.eq.$safeId');
-        }
-    }
-
-    final q = query.trim();
-    if (q.isNotEmpty) {
-      final like = '%${_sanitizeSearch(q)}%';
-      final digits = normalizePhoneDigits(q);
-      // 메모·노트는 business_card_comments 에 있어 search_text 에 없다 — 본문이 맞는 명함 id를 더한다.
-      final memoIds = await _cardIdsWithMemo(like);
-      final memoOr = memoIds.isEmpty ? '' : ',id.in.(${memoIds.join(',')})';
-      if (digits.length >= 4) {
-        request = request.or(
-          'search_text.ilike.$like,'
-          'mobile_phone.ilike.%$digits%,'
-          'office_phone.ilike.%$digits%,'
-          'fax_phone.ilike.%$digits%,'
-          'address.ilike.$like'
-          '$memoOr',
-        );
-      } else if (memoOr.isNotEmpty) {
-        request = request.or('search_text.ilike.$like$memoOr');
-      } else {
-        request = request.ilike('search_text', like);
-      }
-    }
+    final memoIds = await _memoIdsFor(query);
+    final request = _applyFilters(
+      _client
+          .from('business_cards')
+          .select('*, business_card_comments(id, deleted_at)'),
+      user: user,
+      filter: filter,
+      query: query,
+      memoIds: memoIds,
+    );
 
     // name·company는 빈 문자열 기본값이라, 비어 있는 명함이 가나다 앞에 온다.
     final ordered = switch (sort) {
@@ -265,6 +228,92 @@ class BusinessCardRepository {
       items: items,
       hasMore: List<dynamic>.from(rows).length >= limit,
     );
+  }
+
+  /// 탭별 건수 (검색어 반영). 한 탭이 실패하면 그 탭만 빠진다.
+  Future<Map<BusinessCardListFilter, int>> countByFilter({
+    required AppUser user,
+    String query = '',
+  }) async {
+    if (!canAccessBusinessCards(user)) return const {};
+    final memoIds = await _memoIdsFor(query);
+    final filters = BusinessCardListFilter.values;
+    final counts = await Future.wait(
+      filters.map((f) async {
+        try {
+          return await _applyFilters(
+            _client.from('business_cards').count(CountOption.exact),
+            user: user,
+            filter: f,
+            query: query,
+            memoIds: memoIds,
+          );
+        } catch (_) {
+          return -1;
+        }
+      }),
+    );
+    return {
+      for (var i = 0; i < filters.length; i++)
+        if (counts[i] >= 0) filters[i]: counts[i],
+    };
+  }
+
+  Future<List<String>> _memoIdsFor(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    return _cardIdsWithMemo('%${_sanitizeSearch(q)}%');
+  }
+
+  /// 목록과 건수가 같은 조건을 쓰도록 — 삭제 제외, 탭(공개 범위), 검색어.
+  PostgrestFilterBuilder<T> _applyFilters<T>(
+    PostgrestFilterBuilder<T> request, {
+    required AppUser user,
+    required BusinessCardListFilter filter,
+    required String query,
+    required List<String> memoIds,
+  }) {
+    request = request.isFilter('deleted_at', null);
+    final admin = isAppAdmin(user);
+    final safeId = _sanitizeOrValue(user.id);
+
+    switch (filter) {
+      case BusinessCardListFilter.mine:
+        request = request.eq('created_by', user.id);
+      case BusinessCardListFilter.privateOnly:
+        request = request.eq('visibility', 'private');
+        if (!admin) request = request.eq('created_by', user.id);
+      case BusinessCardListFilter.blacklisted:
+        request = request.eq('is_blacklisted', true);
+        if (!admin && safeId.isNotEmpty) {
+          request = request.or('visibility.eq.team,created_by.eq.$safeId');
+        }
+      case BusinessCardListFilter.all:
+        if (!admin && safeId.isNotEmpty) {
+          request = request.or('visibility.eq.team,created_by.eq.$safeId');
+        }
+    }
+
+    final q = query.trim();
+    if (q.isEmpty) return request;
+    final like = '%${_sanitizeSearch(q)}%';
+    final digits = normalizePhoneDigits(q);
+    // 메모·노트는 business_card_comments 에 있어 search_text 에 없다 — 본문이 맞는 명함 id를 더한다.
+    final memoOr = memoIds.isEmpty ? '' : ',id.in.(${memoIds.join(',')})';
+    if (digits.length >= 4) {
+      return request.or(
+        'search_text.ilike.$like,'
+        'mobile_phone.ilike.%$digits%,'
+        'office_phone.ilike.%$digits%,'
+        'fax_phone.ilike.%$digits%,'
+        'address.ilike.$like'
+        '$memoOr',
+      );
+    }
+    if (memoOr.isNotEmpty) {
+      return request.or('search_text.ilike.$like$memoOr');
+    }
+    return request.ilike('search_text', like);
   }
 
   /// 메모(댓글) 본문이 [like] 에 맞는 명함 id. 공개 범위는 명함 쪽 필터가 다시 거른다.
