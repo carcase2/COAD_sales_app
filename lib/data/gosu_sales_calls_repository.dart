@@ -167,9 +167,11 @@ class GosuSalesCallsRepository {
         case GosuListMode.awaitingFollowUp:
         case GosuListMode.activeFollowUp:
           final open = await _fetchOpenCalls();
-          final all = mode == GosuListMode.awaitingFollowUp
-              ? open.where(isGosuFollowUpOpen).toList()
-              : open.where(isGosuActiveFollowUp).toList();
+          final all = sortGosuByFollowDue(
+            mode == GosuListMode.awaitingFollowUp
+                ? open.where(isGosuFollowUpOpen)
+                : open.where(isGosuActiveFollowUp),
+          );
           final slice = all.skip(offset).take(pageSize).toList();
           return GosuListPage(
             items: slice,
@@ -192,9 +194,15 @@ class GosuSalesCallsRepository {
           }
       }
 
-      final res = await query
-          .order('created_at', ascending: false)
-          .range(offset, offset + pageSize - 1);
+      final byDue =
+          mode == GosuListMode.scheduled || mode == GosuListMode.followRange;
+      final res =
+          await (byDue
+                  ? query
+                        .order('next_scheduled_date', ascending: true)
+                        .order('created_at', ascending: false)
+                  : query.order('created_at', ascending: false))
+              .range(offset, offset + pageSize - 1);
       final items = res
           .whereType<Map>()
           .map((e) => GosuSalesCall.fromJson(Map<String, dynamic>.from(e)))
@@ -217,6 +225,39 @@ class GosuSalesCallsRepository {
       limit: 1000,
     );
     return page.items.where(isGosuCalendarScheduled).toList();
+  }
+
+  /// 예정일이 지났는데 아직 종료·재예약하지 않은 건 (오래된 순).
+  Future<List<GosuSalesCall>> fetchOverdueFollowUps({String? todayYmd}) async {
+    final today = todayYmd ?? todayYmdSeoul();
+    final page = await fetchCallsPage(
+      mode: GosuListMode.followRange,
+      toYmdInclusive: addDaysToYmd(today, -1),
+      offset: 0,
+      limit: 1000,
+    );
+    return page.items
+        .where((r) => gosuFollowDueOf(r, today) == GosuFollowDue.overdue)
+        .toList();
+  }
+
+  /// 종료하지 않고 다음 팔로업 예정일만 옮긴다 (이력은 남기지 않음).
+  Future<GosuSalesCall> rescheduleFollowUp({
+    required String callId,
+    required String nextScheduledDate,
+  }) async {
+    final ymd = nextScheduledDate.trim();
+    if (ymd.isEmpty) throw ApiException('다음 팔로업 예정일을 선택하세요.');
+    try {
+      await _client
+          .from('gosu_sales_calls')
+          .update({'next_scheduled_date': ymd})
+          .eq('id', callId);
+      return fetchById(callId);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('예정일 변경에 실패했습니다. $e');
+    }
   }
 
   Future<GosuSalesCall> fetchById(String id) async {

@@ -1,9 +1,12 @@
 import 'package:coad_customer_calls/core/constants/gosu_appsheet.dart';
+import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
 import 'package:coad_customer_calls/core/utils/phone_validation.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_call_list_screen.dart'
+    show GosuFollowDueLine;
 import 'package:coad_customer_calls/features/gosu_calls/gosu_choice_chip.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_follow_up_sheet.dart';
 import 'package:coad_customer_calls/features/home/home_navigation.dart';
@@ -215,6 +218,75 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
       setState(() => _row = saved);
       invalidateHomeSalesCaches(ref.invalidate);
     }
+  }
+
+  /// 통화 없이 예정일만 옮긴다 (팔로업 이력은 남기지 않음).
+  Future<void> _reschedule() async {
+    final row = _row;
+    if (row == null || _saving) return;
+    final today = DateTime.tryParse(todayYmdSeoul()) ?? DateTime.now();
+    final current = DateTime.tryParse(row.followCalendarDateKey);
+    final picked = await showDatePicker(
+      context: context,
+      helpText: '다음 팔로업 예정일',
+      initialDate: current == null || current.isBefore(today) ? today : current,
+      firstDate: today,
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    final ymd =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    if (ymd == row.followCalendarDateKey) return;
+    setState(() => _saving = true);
+    try {
+      final updated = await ref
+          .read(gosuSalesCallsRepositoryProvider)
+          .rescheduleFollowUp(callId: row.id, nextScheduledDate: ymd);
+      if (!mounted) return;
+      setState(() => _row = updated);
+      invalidateHomeSalesCaches(ref.invalidate);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('예정일을 ${formatYmdFlowLabelKo(ymd)}로 바꿨습니다.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _followDueCard(ColorScheme scheme, GosuSalesCall row) {
+    final hasDate = isGosuCalendarScheduled(row);
+    return Material(
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _sectionLabel(scheme, '다음 팔로업 예정일'),
+                  GosuFollowDueLine(row: row, showLast: false),
+                ],
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _saving ? null : _reschedule,
+              icon: const Icon(Icons.edit_calendar_rounded, size: 18),
+              label: Text(hasDate ? '날짜 변경' : '날짜 지정'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _delete() async {
@@ -440,6 +512,10 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
         if (row.images.isNotEmpty) ...[
           const SizedBox(height: 12),
           SalesCallAttachmentsStrip(urls: row.images, editable: false),
+        ],
+        if (!isGosuClosed(row)) ...[
+          const SizedBox(height: 10),
+          _followDueCard(scheme, row),
         ],
         const SizedBox(height: 16),
         FilledButton.icon(

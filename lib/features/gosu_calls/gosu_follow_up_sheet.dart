@@ -71,6 +71,18 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
     super.dispose();
   }
 
+  bool get _nextDateIsPast =>
+      _nextDate != null && _nextDate!.compareTo(todayYmdSeoul()) < 0;
+
+  String _nextDueHint() {
+    final diff = dayDiffFromTodayYmd(_nextDate ?? '');
+    if (diff == null) return '';
+    if (diff < 0) return '이미 지난 날짜입니다';
+    if (diff == 0) return '오늘';
+    if (diff == 1) return '내일';
+    return '$diff일 뒤';
+  }
+
   int get _nextStage =>
       getNextGosuFollowUpStage(_row.callHistory.length, _row.callStage);
 
@@ -79,14 +91,21 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
     final initial = DateTime.tryParse(_nextDate ?? todayYmdSeoul()) ?? today;
     final picked = await showDatePicker(
       context: context,
-      initialDate: initial,
-      firstDate: DateTime(2020),
+      initialDate: initial.isBefore(today) ? today : initial,
+      firstDate: today,
       lastDate: DateTime(2035),
     );
     if (picked == null) return;
     setState(() {
       _nextDate =
           '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    });
+  }
+
+  /// 오늘부터 [days]일 뒤. 주말이면 다음 월요일로 민다.
+  void _pickQuick(int days) {
+    setState(() {
+      _nextDate = ensureWorkdayForward(addDaysToYmd(todayYmdSeoul(), days));
     });
   }
 
@@ -261,9 +280,40 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
                   '다음 팔로업 예정일 *',
                   style: TextStyle(fontWeight: FontWeight.w800),
                 ),
-                subtitle: Text(_nextDate ?? '날짜를 선택하세요'),
+                subtitle: Text(
+                  _nextDate == null
+                      ? '날짜를 선택하세요'
+                      : '${formatYmdFlowLabelKo(_nextDate!)} · ${_nextDueHint()}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _nextDateIsPast ? scheme.error : null,
+                  ),
+                ),
                 trailing: const Icon(Icons.event_rounded),
                 onTap: _pickDate,
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final q in const [
+                    ('내일', 1),
+                    ('3일 뒤', 3),
+                    ('1주 뒤', 7),
+                    ('2주 뒤', 14),
+                    ('한 달 뒤', 30),
+                  ])
+                    ActionChip(
+                      label: Text(q.$1),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _pickQuick(q.$2),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '예정일은 팔로업 달력에 표시되고, 그날 9시부터 담당자에게 알림이 갑니다.',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
             ],
             if (_error != null) ...[

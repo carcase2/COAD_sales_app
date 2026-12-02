@@ -16,6 +16,7 @@ import 'package:coad_customer_calls/features/home/home_providers.dart';
 import 'package:coad_customer_calls/core/utils/work_permissions.dart';
 import 'package:coad_customer_calls/data/work_request_repository.dart';
 import 'package:coad_customer_calls/data/work_task_repository.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_calendar_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_detail_screen.dart';
 import 'package:coad_customer_calls/features/sales_calls/sales_call_detail_screen.dart';
@@ -183,6 +184,8 @@ class NotificationService {
   /// 사용자가 해당 카테고리 알림을 꺼두었으면 false.
   /// 앱 업데이트 등 분류 불가 알림은 항상 표시.
   static Future<bool> _isCategoryEnabled(Map<String, dynamic> data) async {
+    // 직접 잡아 둔 팔로업 예정일 알림은 '새 접수' 알림을 꺼도 받는다.
+    if (_isGosuFollowDueNotification(data)) return true;
     String? key;
     if (_isIssuanceCompletedNotification(data) ||
         _isIssuanceRequestNotification(data)) {
@@ -772,6 +775,9 @@ class NotificationService {
         'gosu_site_id': gosuSiteId,
       });
     }
+    if (_isGosuFollowDueNotification(data)) {
+      return jsonEncode(_gosuFollowDuePayload(data));
+    }
     if (_isGosuReceptionNotification(data)) {
       final gosuId = _extractGosuReceptionId(data);
       if (gosuId == null) return null;
@@ -939,6 +945,17 @@ class NotificationService {
       _navigateToGosuSiteDetail(gosuSiteId);
       return;
     }
+    if (_isGosuFollowDueNotification(data)) {
+      final gosuId = _extractGosuReceptionId(data);
+      final count = int.tryParse((data['follow_count'] ?? '').toString()) ?? 1;
+      // 한 건이면 바로 그 접수, 여러 건이면 그날 달력.
+      if (gosuId != null && count <= 1) {
+        _navigateToGosuReceptionDetail(gosuId);
+      } else {
+        _navigateToGosuFollowCalendar(_gosuFollowDuePayload(data));
+      }
+      return;
+    }
     if (_isGosuReceptionNotification(data)) {
       final gosuId = _extractGosuReceptionId(data);
       if (gosuId == null) {
@@ -1038,6 +1055,78 @@ class NotificationService {
       if (n != null) return n;
     }
     return null;
+  }
+
+  /// 팔로업 예정일 아침 알림 (notify-gosu-follow-due).
+  /// 구버전 앱도 열 수 있게 서버는 `action: open_gosu_reception` + `gosu_id` 를 함께 보낸다.
+  static bool _isGosuFollowDueNotification(Map<String, dynamic> data) {
+    final type = (data['type'] ?? data['notification_type'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    return type == 'gosu_follow_due' || type == 'gosu-follow-due';
+  }
+
+  static Map<String, dynamic> _gosuFollowDuePayload(Map<String, dynamic> data) {
+    final gosuId = _extractGosuReceptionId(data);
+    final date = (data['follow_date'] ?? '').toString().trim();
+    final count = (data['follow_count'] ?? '').toString().trim();
+    return {
+      'type': 'gosu_follow_due',
+      'action': 'open_gosu_reception',
+      'gosu_id': ?gosuId,
+      if (date.isNotEmpty) 'follow_date': date,
+      if (count.isNotEmpty) 'follow_count': count,
+    };
+  }
+
+  static void _navigateToGosuFollowCalendar(
+    Map<String, dynamic> payload, {
+    int attempt = 0,
+  }) {
+    _queuePendingData(payload);
+    final nav = navigatorKey.currentState;
+    if (nav != null) {
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null) {
+        try {
+          final user = ProviderScope.containerOf(
+            ctx,
+          ).read(authControllerProvider);
+          if (user == null) {
+            if (attempt < 20) {
+              Future<void>.delayed(
+                Duration(milliseconds: 200 + attempt * 100),
+                () => _navigateToGosuFollowCalendar(
+                  payload,
+                  attempt: attempt + 1,
+                ),
+              );
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+      _pendingMessageData = null;
+      if (_topRouteName(nav) == GosuCalendarScreen.routeName) return;
+      final date = (payload['follow_date'] ?? '').toString().trim();
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => GosuCalendarScreen(
+            initialYmd: date.length >= 10 ? date.substring(0, 10) : null,
+          ),
+          settings: const RouteSettings(name: GosuCalendarScreen.routeName),
+        ),
+      );
+      _invalidateHomeSalesCaches();
+      return;
+    }
+    if (attempt < 60) {
+      Future<void>.delayed(
+        Duration(milliseconds: 50 + attempt * 40),
+        () => _navigateToGosuFollowCalendar(payload, attempt: attempt + 1),
+      );
+    }
   }
 
   static bool _isGosuReceptionNotification(Map<String, dynamic> data) {
