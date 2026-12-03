@@ -31,7 +31,7 @@ import 'package:coad_customer_calls/features/issuance/issuance_request_screen.da
 import 'package:coad_customer_calls/features/issuance/issuance_theme.dart';
 import 'package:coad_customer_calls/features/quoter/quoter_hub_screen.dart';
 import 'package:coad_customer_calls/features/quoter/quoter_providers.dart';
-import 'package:coad_customer_calls/features/business_cards/business_card_list_screen.dart';
+import 'package:coad_customer_calls/features/business_cards/business_book_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_hub_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/reception_create_host_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/reception_kind_sheet.dart';
@@ -1233,15 +1233,15 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
             sectionId: 'tools',
             icon: Icons.contact_page_outlined,
             title: '명함 수첩',
-            subtitle: '촬영 인식 · 검색 · 댓글',
+            subtitle: '명함 · 사업자등록증 · 촬영 인식 · 검색',
             quickAccess: true,
             quickLabel: '명함',
-            keywords: const ['명함', '명함수첩', '연락처', 'OCR', '카드', '고객'],
+            keywords: const ['명함', '명함수첩', '연락처', 'OCR', '카드', '고객', '사업자등록증', '사업자'],
             onTap: () => closeDrawerThen(() {
               _trackTab(user, 'business_cards');
               Navigator.of(hostContext).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const BusinessCardListScreen(),
+                  builder: (_) => const BusinessBookScreen(),
                 ),
               );
             }),

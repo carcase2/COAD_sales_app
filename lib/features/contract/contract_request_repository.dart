@@ -26,6 +26,14 @@ class ContractViewer {
   final bool canHandle;
 }
 
+/// 요청서에 새로 붙일 파일 하나
+typedef ContractUpload = ({
+  String kind,
+  File file,
+  String name,
+  String contentType,
+});
+
 /// contract_requests 테이블은 service role 전용이라 COAD_home `/api/contract-requests` 를 거친다.
 class ContractRequestRepository {
   ContractRequestRepository(this._deps);
@@ -188,37 +196,91 @@ class ContractRequestRepository {
     }
   }
 
-  /// 사업자등록증·명함 올리기 (사진·PDF)
-  Future<ContractRequest> upload(
+  /// 첨부를 한 번에 반영한다 (인트라넷 `saveFiles` 와 같은 순서).
+  ///  1) prepare: 파일마다 저장소 직통 주소를 받는다
+  ///  2) 그 주소로 파일을 동시에 PUT 한다 (서버 용량 제한을 거치지 않는다)
+  ///  3) commit: 올린 파일과 지울 파일을 요청서에 한 번에 적는다
+  /// 바뀐 요청(바뀐 게 없으면 null)과 올리지 못한 파일 이름을 돌려준다.
+  Future<({ContractRequest? request, List<String> failed})> saveFiles(
     String userId,
     String id,
-    String kind,
-    File file,
-    String contentType,
+    List<ContractUpload> add,
+    List<String> remove,
   ) async {
-    final j = await _multipart(
-      userId,
-      '/file',
-      {'id': id, 'kind': kind},
-      file,
-      contentType,
-    );
-    return ContractRequest.fromJson(Map<String, dynamic>.from(j as Map));
-  }
-
-  Future<ContractRequest> removeFile(
-    String userId,
-    String id,
-    String fileId,
-  ) async {
-    final res = await http
-        .delete(
-          _uri('/file', {'id': id, 'fileId': fileId}),
-          headers: _auth(userId),
-        )
-        .timeout(const Duration(seconds: 30));
-    return ContractRequest.fromJson(
-      Map<String, dynamic>.from(_decode(res) as Map),
+    final failed = <String>[];
+    final uploaded = <Map<String, String>>[];
+    if (add.isNotEmpty) {
+      final sizes = [for (final a in add) await a.file.length()];
+      final j =
+          await _call(userId, 'POST', {
+                'id': id,
+                'action': 'prepare',
+                'files': [
+                  for (var i = 0; i < add.length; i++)
+                    {
+                      'kind': add[i].kind,
+                      'name': add[i].name,
+                      'size': sizes[i],
+                      'type': add[i].contentType,
+                    },
+                ],
+              }, '/file')
+              as Map;
+      final slots = (j['uploads'] as List?) ?? const [];
+      await Future.wait([
+        for (var i = 0; i < add.length; i++)
+          () async {
+            final a = add[i];
+            final slot = i < slots.length && slots[i] is Map
+                ? Map<String, dynamic>.from(slots[i] as Map)
+                : null;
+            final url = '${slot?['uploadUrl'] ?? ''}';
+            if (slot == null || url.isEmpty) {
+              failed.add('${a.name} (${slot?['error'] ?? '올릴 주소 없음'})');
+              return;
+            }
+            try {
+              final res = await http
+                  .put(
+                    Uri.parse(url),
+                    headers: {'content-type': a.contentType},
+                    body: await a.file.readAsBytes(),
+                  )
+                  .timeout(const Duration(seconds: 90));
+              if (res.statusCode < 200 || res.statusCode >= 300) {
+                throw Exception('${res.statusCode}');
+              }
+              uploaded.add({
+                'fileId': '${slot['fileId']}',
+                'path': '${slot['path']}',
+                'kind': a.kind,
+                'name': a.name,
+              });
+            } catch (_) {
+              failed.add('${a.name} (올리지 못함)');
+            }
+          }(),
+      ]);
+    }
+    if (uploaded.isEmpty && remove.isEmpty) {
+      return (request: null, failed: failed);
+    }
+    final done =
+        await _call(userId, 'POST', {
+              'id': id,
+              'action': 'commit',
+              'add': uploaded,
+              'remove': remove,
+            }, '/file')
+            as Map;
+    return (
+      request: ContractRequest.fromJson(
+        Map<String, dynamic>.from(done['request'] as Map),
+      ),
+      failed: [
+        ...failed,
+        for (final f in (done['failed'] as List? ?? const [])) '$f',
+      ],
     );
   }
 
