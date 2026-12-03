@@ -1,43 +1,24 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:coad_customer_calls/core/network/api_exception.dart';
 import 'package:coad_customer_calls/core/utils/attachment_utils.dart';
 import 'package:coad_customer_calls/data/app_dependencies.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
-import 'package:minio/minio.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// **B2 직접 업로드 기법** — 인트라넷 서버를 거치지 않고 S3 호환 API로 직접 전송.
+/// 사진·첨부 올리기. 인트라넷 서버(`/api/storage/media/presign`)가 내준 잠깐 쓰는 주소로
+/// 저장소(Cloudflare R2, 서버 설정 전에는 B2)에 바로 PUT 한다.
+/// 저장소 비밀 키는 앱에 넣지 않는다. (클래스 이름은 호출하는 곳이 많아 그대로 둔다)
 class B2UploadRepository {
-  B2UploadRepository(AppDependencies _deps);
+  B2UploadRepository(this._deps, {String Function()? userId})
+    : _userId = userId ?? (() => '');
 
-  Minio? _minioCache;
-
-  Minio _getMinio() {
-    if (_minioCache != null) return _minioCache!;
-
-    final endPoint = dotenv.env['B2_S3_ENDPOINT']?.trim() ?? '';
-    final accessKey = dotenv.env['B2_S3_KEY_ID']?.trim() ?? '';
-    final secretKey = dotenv.env['B2_S3_APP_KEY']?.trim() ?? '';
-    final region = dotenv.env['B2_REGION']?.trim() ?? 'us-east-005';
-
-    if (endPoint.isEmpty || accessKey.isEmpty || secretKey.isEmpty) {
-      throw ApiException('Backblaze B2 설정이 .env에 누락되었습니다.');
-    }
-
-    _minioCache = Minio(
-      endPoint: endPoint,
-      accessKey: accessKey,
-      secretKey: secretKey,
-      region: region,
-      useSSL: true,
-    );
-    return _minioCache!;
-  }
+  final AppDependencies _deps;
+  final String Function() _userId;
 
   /// 이미지인 경우 압축을 수행하고 임시 파일 경로를 반환합니다.
   Future<File> _compressIfNeeded(String originalPath) async {
@@ -175,17 +156,14 @@ class B2UploadRepository {
     required String filePath,
     required String objectPath,
   }) async {
-    final bucket = dotenv.env['B2_BUCKET']?.trim() ?? 'coadsales2';
-    final endpoint = dotenv.env['B2_S3_ENDPOINT']?.trim() ?? '';
-
     if (!isAllowedPickerPath(filePath, mimeType: lookupMimeType(filePath))) {
       throw ApiException('지원하지 않는 형식입니다. 이미지 또는 PDF만 업로드할 수 있습니다.');
     }
+    final userId = _userId().trim();
+    if (userId.isEmpty) throw ApiException('로그인 후 다시 시도해 주세요.');
 
-    final minio = _getMinio();
     final fileToUpload = await _compressIfNeeded(filePath);
     final isCompressed = fileToUpload.path != filePath;
-
     if (!await fileToUpload.exists()) {
       throw ApiException('업로드할 파일을 찾을 수 없습니다.');
     }
@@ -193,18 +171,45 @@ class B2UploadRepository {
     try {
       final contentType =
           lookupMimeType(filePath) ?? 'application/octet-stream';
-      await minio
-          .putObject(
-            bucket,
-            objectPath,
-            fileToUpload.openRead().map((chunk) => Uint8List.fromList(chunk)),
-            size: await fileToUpload.length(),
-            metadata: {'Content-Type': contentType},
+      final presign = await http
+          .post(
+            Uri.parse('${_deps.coadHomeBaseUrl}/api/storage/media/presign'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'x-user-id': Uri.encodeComponent(userId),
+            },
+            body: jsonEncode({'key': objectPath, 'contentType': contentType}),
+          )
+          .timeout(const Duration(seconds: 30));
+      Map<String, dynamic> j = const {};
+      try {
+        j = Map<String, dynamic>.from(
+          jsonDecode(utf8.decode(presign.bodyBytes)) as Map,
+        );
+      } catch (_) {}
+      final uploadUrl = '${j['uploadUrl'] ?? ''}';
+      final publicUrl = '${j['publicUrl'] ?? ''}';
+      if (presign.statusCode != 200 || uploadUrl.isEmpty || publicUrl.isEmpty) {
+        throw ApiException(
+          '${j['error'] ?? '올릴 주소를 받지 못했습니다 (${presign.statusCode})'}',
+        );
+      }
+      final put = await http
+          .put(
+            Uri.parse(uploadUrl),
+            headers: {'Content-Type': contentType},
+            body: await fileToUpload.readAsBytes(),
           )
           .timeout(const Duration(minutes: 5));
-      return 'https://$bucket.$endpoint/$objectPath';
+      if (put.statusCode < 200 || put.statusCode >= 300) {
+        throw ApiException('저장소에 올리지 못했습니다 (${put.statusCode})');
+      }
+      return publicUrl;
+    } on ApiException {
+      rethrow;
     } catch (e) {
-      throw ApiException('B2 직접 업로드 실패: $e');
+      throw ApiException('파일을 올리지 못했습니다: $e');
     } finally {
       if (isCompressed && await fileToUpload.exists()) {
         await fileToUpload.delete();
