@@ -19,7 +19,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class BusinessCardListScreen extends ConsumerStatefulWidget {
-  const BusinessCardListScreen({super.key});
+  const BusinessCardListScreen({super.key, this.showAppBar = true});
+
+  /// 명함 수첩 탭(명함 | 사업자등록증) 안에 넣을 때는 false — 바깥이 제목줄을 그린다.
+  final bool showAppBar;
 
   @override
   ConsumerState<BusinessCardListScreen> createState() =>
@@ -245,18 +248,21 @@ class _BusinessCardListScreenState
 
     return Scaffold(
       backgroundColor: scheme.surface,
-      appBar: AppBar(
-        title: const Text(
-          '명함 수첩',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-        ),
-        centerTitle: true,
-        backgroundColor: scheme.primary,
-        foregroundColor: Colors.white,
-        iconTheme: const IconThemeData(color: Colors.white),
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: const Text(
+                '명함 수첩',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+              ),
+              centerTitle: true,
+              backgroundColor: scheme.primary,
+              foregroundColor: Colors.white,
+              iconTheme: const IconThemeData(color: Colors.white),
+            )
+          : null,
       floatingActionButton: user != null && canAccessBusinessCards(user)
           ? FloatingActionButton.extended(
+              heroTag: 'business_card_fab',
               onPressed: _chooseCreate,
               icon: const Icon(Icons.add_card_outlined),
               label: const Text('명함 등록'),

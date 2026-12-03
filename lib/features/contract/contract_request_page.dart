@@ -8,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
 import 'package:coad_customer_calls/data/business_card_ocr.dart';
+import 'package:coad_customer_calls/data/business_license_repository.dart';
+import 'package:coad_customer_calls/features/business_licenses/business_license_register.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/features/contract/contract_request_model.dart';
 import 'package:coad_customer_calls/features/contract/contract_request_repository.dart';
@@ -989,6 +991,7 @@ class _ContractRequestFormPageState
     if (p.contentType == 'image/heic') return; // 서버 인식은 JPG·PNG·WEBP·PDF 만
     setState(() => _recognizing++);
     BusinessCardResult? card;
+    RecognizedDocument? license;
     try {
       final RecognizedDocument doc;
       if (p.kind == 'business_card' && p.contentType.startsWith('image/')) {
@@ -1006,6 +1009,7 @@ class _ContractRequestFormPageState
             .recognize(_uid, p.kind, p.file, p.contentType);
       }
       if (!mounted) return;
+      if (doc.docType == 'business_license') license = doc;
       _readControllers();
       final suggestions = contractSuggestions(doc, p.kind, _f);
       final fill = suggestions.where((s) => s.status == 'fill').toList();
@@ -1046,6 +1050,7 @@ class _ContractRequestFormPageState
       if (differs.isNotEmpty) await _reviewDiffers(label, differs);
     } catch (e) {
       card = null;
+      license = null;
       _snack(
         '$label 자동 인식 실패 — 직접 입력해 주세요. (${e.toString().replaceFirst('Exception: ', '')})',
       );
@@ -1053,6 +1058,32 @@ class _ContractRequestFormPageState
       if (mounted) setState(() => _recognizing--);
     }
     if (card != null && mounted) await _saveCardToBook(card, p);
+    if (license != null && mounted) await _saveLicenseToBook(license, p);
+  }
+
+  /// 읽은 사업자등록증을 명함 수첩의 사업자등록증 탭에 바로 등록한다. 같은 사업자번호가 있으면 두지 않는다.
+  Future<void> _saveLicenseToBook(
+    RecognizedDocument doc,
+    _PendingFile p,
+  ) async {
+    final user = ref.read(authControllerProvider);
+    if (user == null || !canAccessBusinessLicenses(user)) return;
+    _readControllers();
+    final site = _f.siteName.trim();
+    try {
+      final r = await registerBusinessLicense(
+        ref,
+        user: user,
+        file: p.file,
+        contentType: p.contentType,
+        source: 'contract',
+        recognized: doc,
+        memo: site.isEmpty ? '계약서 작성 요청에서 등록' : '계약서 작성 요청에서 등록 (현장: $site)',
+      );
+      if (r.created) _snack('사업자등록증 보관함에 등록했습니다: ${r.license.displayName}');
+    } catch (_) {
+      // 보관함 저장 실패는 요청 작성에 영향 없음
+    }
   }
 
   /// 읽은 명함을 명함 탭(명함첩)에 바로 등록한다. 같은 연락처가 이미 있으면 새로 만들지 않는다.
@@ -1155,7 +1186,7 @@ class _ContractRequestFormPageState
     }
     final missing = missingContractAttachments({
       for (final k in contractAttachmentKinds) k.kind: _countOf(k.kind),
-    });
+    }, clientType: _f.clientType);
     if (missing.isNotEmpty) {
       _snack('${missing.join(', ')}을 첨부해 주세요.');
       return;
@@ -1176,19 +1207,20 @@ class _ContractRequestFormPageState
     }
     // 요청은 저장됐다. 첨부가 하나라도 실패하면 알리고 닫는다 (고치기에서 다시 올릴 수 있다)
     final failed = <String>[];
-    for (final id in _removed) {
-      try {
-        saved = await repo.removeFile(uid, saved.id, id);
-      } catch (_) {
-        failed.add('삭제');
-      }
-    }
-    for (final p in _pending) {
-      try {
-        saved = await repo.upload(uid, saved.id, p.kind, p.file, p.contentType);
-      } catch (e) {
-        failed.add(p.name);
-      }
+    try {
+      final r = await repo.saveFiles(uid, saved.id, [
+        for (final p in _pending)
+          (
+            kind: p.kind,
+            file: p.file,
+            name: p.name,
+            contentType: p.contentType,
+          ),
+      ], _removed.toList());
+      if (r.request != null) saved = r.request!;
+      failed.addAll(r.failed);
+    } catch (e) {
+      failed.add(e.toString().replaceFirst('Exception: ', ''));
     }
     if (!mounted) return;
     if (failed.isNotEmpty) {

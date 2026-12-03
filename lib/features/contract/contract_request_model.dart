@@ -27,11 +27,17 @@ String contractAttachmentLabel(String kind) =>
     contractAttachmentKinds.where((k) => k.kind == kind).firstOrNull?.label ??
     kind;
 
-/// 첨부가 빠진 서류 이름들
-List<String> missingContractAttachments(Map<String, int> counts) => [
-  for (final k in contractAttachmentKinds)
-    if ((counts[k.kind] ?? 0) <= 0) k.label,
-];
+/// 첨부가 빠진 서류 이름들. 기업은 둘 다 있어야 하고,
+/// 개인(차고문 등)은 사업자등록증·명함이 없을 수 있어 꼭 붙이지 않아도 된다 (인트라넷과 같은 규칙).
+List<String> missingContractAttachments(
+  Map<String, int> counts, {
+  String clientType = '기업',
+}) => clientType == '개인'
+    ? const []
+    : [
+        for (final k in contractAttachmentKinds)
+          if ((counts[k.kind] ?? 0) <= 0) k.label,
+      ];
 
 class ContractFile {
   const ContractFile({

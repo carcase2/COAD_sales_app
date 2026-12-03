@@ -8,6 +8,7 @@ import 'package:coad_customer_calls/data/sales_calls_repository.dart';
 import 'package:coad_customer_calls/data/usage_repository.dart';
 import 'package:coad_customer_calls/data/ai_extractor_service.dart';
 import 'package:coad_customer_calls/data/business_card_repository.dart';
+import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/data/support_call_log_repository.dart';
 import 'package:coad_customer_calls/data/support_as_quote_repository.dart';
 import 'package:coad_customer_calls/data/support_as_visit_team_repository.dart';
@@ -87,6 +88,12 @@ final aiExtractorServiceProvider = Provider<AiExtractorService>((ref) {
 
 final businessCardRepositoryProvider = Provider<BusinessCardRepository>((ref) {
   return BusinessCardRepository();
+});
+
+final businessLicenseRepositoryProvider = Provider<BusinessLicenseRepository>((
+  ref,
+) {
+  return BusinessLicenseRepository();
 });
 
 final supportCallLogRepositoryProvider = Provider<SupportCallLogRepository>((

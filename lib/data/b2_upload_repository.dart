@@ -106,6 +106,22 @@ class B2UploadRepository {
     return _putPublicObject(filePath: filePath, objectPath: objectPath);
   }
 
+  /// 사업자등록증 보관함 사진·PDF. 경로: business_licenses/사용자/날짜_타임스탬프_파일명
+  Future<String> uploadBusinessLicenseFile({
+    required String filePath,
+    required String userId,
+  }) async {
+    final now = DateTime.now();
+    final dateStr = DateFormat('yyyyMMdd').format(now);
+    final fileName = p.basename(filePath);
+    final timestamp = now.millisecondsSinceEpoch;
+    final safeUser = userId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
+    final folder = safeUser.isEmpty ? 'unknown' : safeUser;
+    final objectPath =
+        'business_licenses/$folder/${dateStr}_${timestamp}_$fileName';
+    return _putPublicObject(filePath: filePath, objectPath: objectPath);
+  }
+
   /// A/S 접수 첨부. 경로: as_calls/연락처/날짜_타임스탬프_파일명
   Future<String> uploadSupportCallFile({
     required String filePath,
