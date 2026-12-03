@@ -6,6 +6,8 @@ import 'package:coad_customer_calls/features/contract/contract_request_repositor
 import 'package:coad_customer_calls/models/app_user.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 /// 사업자등록증 보관함에 넣은 결과
@@ -71,4 +73,24 @@ Future<LicenseSaveResult> registerBusinessLicense(
     return LicenseSaveResult(again, created: false);
   }
   return LicenseSaveResult(created, created: true);
+}
+
+/// 보관함에 저장된 사업자등록증 사진·PDF 를 임시 파일로 받는다 (계약서 첨부로 다시 올리기 위해).
+Future<File> downloadLicenseFile(BusinessLicense l) async {
+  final res = await http
+      .get(Uri.parse(l.imageUrl))
+      .timeout(const Duration(seconds: 60));
+  if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+    throw Exception('사진을 받지 못했습니다 (${res.statusCode})');
+  }
+  var name = Uri.parse(l.imageUrl).pathSegments.lastOrNull ?? '';
+  try {
+    name = Uri.decodeComponent(name);
+  } catch (_) {}
+  name = name.replaceAll(RegExp(r'[\\/:*?"<>|%]'), '_');
+  if (name.isEmpty) name = l.isPdf ? 'license.pdf' : 'license.jpg';
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/${DateTime.now().millisecondsSinceEpoch}_$name');
+  await f.writeAsBytes(res.bodyBytes);
+  return f;
 }

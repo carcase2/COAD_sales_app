@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
 import 'package:coad_customer_calls/data/business_card_ocr.dart';
 import 'package:coad_customer_calls/data/business_license_repository.dart';
+import 'package:coad_customer_calls/features/business_licenses/business_license_picker.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_register.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/features/contract/contract_request_model.dart';
@@ -922,6 +923,14 @@ class _ContractRequestFormPageState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (kind == 'business_license' &&
+                canAccessBusinessLicenses(ref.read(authControllerProvider)))
+              ListTile(
+                leading: const Icon(Icons.manage_search_rounded),
+                title: const Text('보관함에서 찾기'),
+                subtitle: const Text('이미 등록한 사업자등록증을 검색해 붙입니다'),
+                onTap: () => Navigator.pop(ctx, 'book'),
+              ),
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined),
               title: const Text('사진 찍기'),
@@ -942,6 +951,10 @@ class _ContractRequestFormPageState
       ),
     );
     if (source == null) return;
+    if (source == 'book') {
+      await _attachFromBook();
+      return;
+    }
     String? path;
     try {
       if (source == 'file') {
@@ -1010,44 +1023,7 @@ class _ContractRequestFormPageState
       }
       if (!mounted) return;
       if (doc.docType == 'business_license') license = doc;
-      _readControllers();
-      final suggestions = contractSuggestions(doc, p.kind, _f);
-      final fill = suggestions.where((s) => s.status == 'fill').toList();
-      final differs = suggestions.where((s) => s.status == 'differs').toList();
-      final contact = doc.docType == 'business_card' ? doc.contactLine : '';
-      setState(() {
-        _f.clientType = '기업';
-        for (final s in fill) {
-          setContractField(_f, s.key, s.value);
-        }
-        if (contact.isNotEmpty && !_f.note.contains(contact)) {
-          _f.note = [
-            _f.note,
-            contact,
-          ].where((e) => e.trim().isNotEmpty).join('\n');
-        }
-        _syncControllers();
-      });
-      if (doc.docType == 'other') {
-        _snack('${p.name}: 사업자등록증이나 명함으로 보이지 않습니다. 내용을 확인해 주세요.');
-      } else if (doc.docType == 'business_card' &&
-          p.kind == 'business_license') {
-        _snack('${p.name} 은 명함으로 보입니다. 첨부 칸을 확인해 주세요.');
-      } else if (doc.docType == 'business_license' &&
-          p.kind == 'business_card') {
-        _snack('${p.name} 은 사업자등록증으로 보입니다. 첨부 칸을 확인해 주세요.');
-      } else {
-        final names = [
-          ...fill.map((s) => s.label),
-          if (contact.isNotEmpty) '담당자(메모)',
-        ];
-        if (names.isNotEmpty) {
-          _snack('$label에서 ${names.join('·')}을(를) 채웠습니다. 맞는지 확인해 주세요.');
-        } else if (differs.isEmpty) {
-          _snack('$label을(를) 읽었지만 새로 채울 칸이 없습니다.');
-        }
-      }
-      if (differs.isNotEmpty) await _reviewDiffers(label, differs);
+      await _applyDoc(doc, p.kind, p.name);
     } catch (e) {
       card = null;
       license = null;
@@ -1059,6 +1035,99 @@ class _ContractRequestFormPageState
     }
     if (card != null && mounted) await _saveCardToBook(card, p);
     if (license != null && mounted) await _saveLicenseToBook(license, p);
+  }
+
+  /// 읽은(또는 보관함에서 고른) 서류로 발주자 칸을 채운다.
+  /// 빈 칸은 채우고, 이미 다른 값이 있는 칸은 사람이 고르게 한다.
+  Future<void> _applyDoc(
+    RecognizedDocument doc,
+    String kind,
+    String name,
+  ) async {
+    final label = contractAttachmentLabel(kind);
+    _readControllers();
+    final suggestions = contractSuggestions(doc, kind, _f);
+    final fill = suggestions.where((s) => s.status == 'fill').toList();
+    final differs = suggestions.where((s) => s.status == 'differs').toList();
+    final contact = doc.docType == 'business_card' ? doc.contactLine : '';
+    setState(() {
+      _f.clientType = '기업';
+      for (final s in fill) {
+        setContractField(_f, s.key, s.value);
+      }
+      if (contact.isNotEmpty && !_f.note.contains(contact)) {
+        _f.note = [
+          _f.note,
+          contact,
+        ].where((e) => e.trim().isNotEmpty).join('\n');
+      }
+      _syncControllers();
+    });
+    if (doc.docType == 'other') {
+      _snack('$name: 사업자등록증이나 명함으로 보이지 않습니다. 내용을 확인해 주세요.');
+    } else if (doc.docType == 'business_card' && kind == 'business_license') {
+      _snack('$name 은 명함으로 보입니다. 첨부 칸을 확인해 주세요.');
+    } else if (doc.docType == 'business_license' && kind == 'business_card') {
+      _snack('$name 은 사업자등록증으로 보입니다. 첨부 칸을 확인해 주세요.');
+    } else {
+      final names = [
+        ...fill.map((s) => s.label),
+        if (contact.isNotEmpty) '담당자(메모)',
+      ];
+      if (names.isNotEmpty) {
+        _snack('$label에서 ${names.join('·')}을(를) 채웠습니다. 맞는지 확인해 주세요.');
+      } else if (differs.isEmpty) {
+        _snack('$label을(를) 읽었지만 새로 채울 칸이 없습니다.');
+      }
+    }
+    if (differs.isNotEmpty) await _reviewDiffers(label, differs);
+  }
+
+  /// 사업자등록증 보관함에서 골라 칸을 채우고, 저장된 사진을 첨부로 붙인다.
+  /// 이미 보관함에 있으므로 다시 인식하거나 보관함에 넣지 않는다.
+  Future<void> _attachFromBook() async {
+    _readControllers();
+    final picked = await showBusinessLicensePicker(
+      context,
+      initialQuery: _f.clientName.trim(),
+    );
+    if (picked == null || !mounted) return;
+    await _applyDoc(
+      RecognizedDocument({
+        'doc_type': 'business_license',
+        'company_name': picked.companyName,
+        'biz_no': picked.bizNoText,
+        'representative': picked.representative,
+        'address': picked.address,
+      }),
+      'business_license',
+      picked.displayName,
+    );
+    if (picked.imageUrl.isEmpty) {
+      _snack('${picked.displayName}: 보관함에 사진이 없습니다. 사업자등록증 사진은 따로 첨부해 주세요.');
+      return;
+    }
+    setState(() => _recognizing++);
+    try {
+      final file = await downloadLicenseFile(picked);
+      if (!mounted) return;
+      setState(() {
+        _dirty = true;
+        _pending.add(
+          _PendingFile(
+            'business_license',
+            file,
+            picked.contentType.isNotEmpty
+                ? picked.contentType
+                : _contentTypeOf(file.path),
+          ),
+        );
+      });
+    } catch (e) {
+      _snack('보관함 사진을 받지 못했습니다. 사진을 따로 첨부해 주세요. ($e)');
+    } finally {
+      if (mounted) setState(() => _recognizing--);
+    }
   }
 
   /// 읽은 사업자등록증을 명함 수첩의 사업자등록증 탭에 바로 등록한다. 같은 사업자번호가 있으면 두지 않는다.
