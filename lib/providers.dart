@@ -7,6 +7,7 @@ import 'package:coad_customer_calls/data/gosu_sites_repository.dart';
 import 'package:coad_customer_calls/data/sales_calls_repository.dart';
 import 'package:coad_customer_calls/data/usage_repository.dart';
 import 'package:coad_customer_calls/data/ai_extractor_service.dart';
+import 'package:coad_customer_calls/data/auth_controller.dart';
 import 'package:coad_customer_calls/data/business_card_repository.dart';
 import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/data/support_call_log_repository.dart';
@@ -74,7 +75,10 @@ final generalScheduleRepositoryProvider = Provider<GeneralScheduleRepository>((
 });
 
 final b2UploadRepositoryProvider = Provider<B2UploadRepository>((ref) {
-  return B2UploadRepository(ref.watch(appDependenciesProvider));
+  return B2UploadRepository(
+    ref.watch(appDependenciesProvider),
+    userId: () => ref.read(authControllerProvider)?.id ?? '',
+  );
 });
 
 final aiExtractorServiceProvider = Provider<AiExtractorService>((ref) {
