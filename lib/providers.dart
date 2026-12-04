@@ -1,4 +1,5 @@
 import 'package:coad_customer_calls/data/app_dependencies.dart';
+import 'package:coad_customer_calls/data/assistant_repository.dart';
 import 'package:coad_customer_calls/data/auth_repository.dart';
 import 'package:coad_customer_calls/data/b2_upload_repository.dart';
 import 'package:coad_customer_calls/data/general_schedule_repository.dart';
@@ -125,4 +126,8 @@ final supportAsVisitTeamRepositoryProvider =
 
 final mesRepositoryProvider = Provider<MesRepository>((ref) {
   return MesRepository(ref.watch(appDependenciesProvider));
+});
+
+final assistantRepositoryProvider = Provider<AssistantRepository>((ref) {
+  return AssistantRepository();
 });

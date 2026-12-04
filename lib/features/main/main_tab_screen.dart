@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coad_customer_calls/core/utils/admin_permissions.dart';
+import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart';
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
 import 'package:coad_customer_calls/core/utils/mail_permissions.dart';
 import 'package:coad_customer_calls/core/utils/support_permissions.dart';
@@ -1058,6 +1059,16 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
               ),
           ],
         ),
+        // AI 비서 — 홈에서 한 번에 눌러 말로 묻는다.
+        floatingActionButton: _currentIndex == _homeTabIndex
+            ? FloatingActionButton.extended(
+                heroTag: 'ai_assistant_fab',
+                onPressed: () => unawaited(showAssistantSheet(context)),
+                icon: const Icon(Icons.auto_awesome_rounded),
+                label: const Text('AI'),
+                tooltip: 'AI 비서',
+              )
+            : null,
         // 키보드 올라오면 하단 네비 숨김 — 견적 규격 입력 등이 가려지지 않게
         bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
             ? null
@@ -1416,6 +1427,17 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
           keywords: const ['미통화', '목록', '금일'],
           onTap: () =>
               closeDrawerThen(() => unawaited(_openTodayIncompleteList())),
+        ),
+        AppMenuEntry(
+          id: 'ai_assistant',
+          sectionId: 'shortcuts',
+          icon: Icons.auto_awesome_rounded,
+          title: 'AI 비서',
+          subtitle: '말로 물어보면 미통화·팔로우·명함 등을 찾아 줘요',
+          keywords: const ['AI', '비서', '음성', '말로', '질문', '찾기'],
+          onTap: () => closeDrawerThen(
+            () => unawaited(showAssistantSheet(hostContext)),
+          ),
         ),
         AppMenuEntry(
           id: 'search',
