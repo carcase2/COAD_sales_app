@@ -1333,8 +1333,6 @@ class _ScheduleDetailSheet extends StatelessWidget {
             Text('담당: ${record.userName ?? '—'}'),
             if (record.outsourced) ...[
               Text('시공: ${record.outsourceLabel}'),
-              if ((record.outsourceCost ?? 0) > 0)
-                Text('외주시공비: ${_won(record.outsourceCost!)}원'),
             ] else ...[
               if (record.teamCount > 1) Text('팀 수: ${record.teamCount}'),
               Text('칸: ${slotIndex + 1} ($ymd)'),
@@ -1480,9 +1478,6 @@ class _DialogSlotDots extends StatelessWidget {
     );
   }
 }
-
-String _won(int v) =>
-    v.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
 /// 외주 일정 한 줄 (팀 칸 밖, 호박색 점선)
 class _OutsourcedTile extends StatelessWidget {
