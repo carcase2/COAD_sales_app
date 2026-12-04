@@ -762,9 +762,10 @@ class _IssuanceRequestCreateScreenState
       if (!_taxFormKey.currentState!.validate()) {
         return '필수 입력값을 확인해주세요.';
       }
-      if (_taxBizFiles.isEmpty &&
+      if (!_taxMesRegistered &&
+          _taxBizFiles.isEmpty &&
           (_taxReusedBizUrl == null || _taxReusedBizUrl!.isEmpty)) {
-        return '사업자등록증 이미지를 1개 이상 첨부해주세요.';
+        return '사업자등록증 이미지를 첨부하거나, MES에 있으면 \'MES 등록 여부\'를 켜 주세요.';
       }
       if (_taxBranch == null || _taxBranch!.trim().isEmpty) {
         return '지사를 선택해주세요.';
@@ -859,7 +860,16 @@ class _IssuanceRequestCreateScreenState
         ),
         _ReviewSection(
           title: '첨부',
-          rows: [('사업자등록증', _fileNames(_taxBizFiles))],
+          rows: [
+            (
+              '사업자등록증',
+              _taxBizFiles.isNotEmpty
+                  ? _fileNames(_taxBizFiles)
+                  : (_taxReusedBizUrl != null && _taxReusedBizUrl!.isNotEmpty)
+                  ? '이전 사업자등록증 재사용'
+                  : (_taxMesRegistered ? 'MES에 있음 (첨부 생략)' : '-'),
+            ),
+          ],
         ),
       ];
     }
@@ -1014,7 +1024,8 @@ class _IssuanceRequestCreateScreenState
     if (!_taxFormKey.currentState!.validate()) {
       throw Exception('필수 입력값을 확인해주세요.');
     }
-    if (_taxBizFiles.isEmpty &&
+    if (!_taxMesRegistered &&
+        _taxBizFiles.isEmpty &&
         (_taxReusedBizUrl == null || _taxReusedBizUrl!.isEmpty)) {
       throw Exception('사업자등록증 이미지를 1개 이상 첨부해주세요.');
     }
@@ -1027,7 +1038,8 @@ class _IssuanceRequestCreateScreenState
     final taxAmount = totalAmount ~/ 11;
     final supplyAmount = totalAmount - taxAmount;
     final invoiceNumber = _generateTaxInvoiceNumber();
-    final String imageValue;
+    // MES 에 등록된 곳은 사업자등록증이 MES 에 있으므로 첨부 없이 보낼 수 있다 (null 저장).
+    final String? imageValue;
     if (_taxBizFiles.isNotEmpty) {
       final urls = await _uploadFiles(
         files: _taxBizFiles,
@@ -1035,8 +1047,11 @@ class _IssuanceRequestCreateScreenState
         ownerName: _taxCustomerName.text.trim(),
       );
       imageValue = urls.length == 1 ? urls.first : jsonEncode(urls);
-    } else {
+    } else if (_taxReusedBizUrl != null &&
+        _taxReusedBizUrl!.trim().isNotEmpty) {
       imageValue = _taxReusedBizUrl!.trim();
+    } else {
+      imageValue = null;
     }
 
     final inserted = await _client
@@ -1781,6 +1796,7 @@ class _IssuanceRequestCreateScreenState
                   value: _taxMesRegistered,
                   onChanged: (v) => setState(() => _taxMesRegistered = v),
                   title: const Text('MES 등록 여부'),
+                  subtitle: const Text('켜면 사업자등록증 첨부를 생략할 수 있습니다'),
                   contentPadding: EdgeInsets.zero,
                 ),
               ],
@@ -1834,9 +1850,19 @@ class _IssuanceRequestCreateScreenState
                   label: Text(
                     _taxBizFiles.isEmpty && _taxReusedBizUrl != null
                         ? '다른 사업자등록증 첨부'
-                        : '사업자등록증 첨부 (${_taxBizFiles.length}) *',
+                        : '사업자등록증 첨부 (${_taxBizFiles.length})${_taxMesRegistered ? '' : ' *'}',
                   ),
                 ),
+                if (_taxMesRegistered &&
+                    _taxBizFiles.isEmpty &&
+                    (_taxReusedBizUrl == null ||
+                        _taxReusedBizUrl!.isEmpty)) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'MES 등록됨 — 사업자등록증은 MES 것을 씁니다. 첨부하지 않아도 됩니다.',
+                    style: TextStyle(fontSize: 12, color: Colors.teal.shade700),
+                  ),
+                ],
               ],
             ),
           ),
