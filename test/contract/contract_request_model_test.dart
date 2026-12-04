@@ -117,4 +117,26 @@ void main() {
       'mail_to',
     );
   });
+
+  test('서버가 읽은 명함(PDF 등) → 명함첩 초안', () {
+    final card = businessCardFromContractDoc(
+      RecognizedDocument({
+        'doc_type': 'business_card',
+        'company_name': '(주)비렉스테크',
+        'person_name': '김철수',
+        'person_title': '공무팀 과장',
+        'phone': '031-123-4567',
+        'mobile': '010-1234-5678',
+        'email': 'kim@example.com',
+        'address': '경기도 화성시',
+      }),
+    );
+    expect(card.name, '김철수');
+    expect(card.company, '(주)비렉스테크');
+    expect(card.departmentAndTitle, '공무팀 과장');
+    expect(card.phone, '010-1234-5678'); // 휴대폰
+    expect(card.officePhone, '031-123-4567'); // 회사 전화
+    expect(card.email, 'kim@example.com');
+    expect(card.address, '경기도 화성시');
+  });
 }
