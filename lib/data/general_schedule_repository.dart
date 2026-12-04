@@ -5,6 +5,7 @@ import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/schedule_branch.dart';
 import 'package:coad_customer_calls/data/app_dependencies.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_notification.dart';
+import 'package:coad_customer_calls/features/general_schedule/general_schedule_outsource.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_slot_logic.dart';
 import 'package:coad_customer_calls/models/general_schedule.dart';
 import 'package:flutter/foundation.dart';
@@ -38,6 +39,9 @@ class GeneralScheduleRepository {
         door_types,
         $modelsCol
         model_name,
+        outsourced,
+        outsource_team,
+        outsource_cost,
         slots:$_slotsTable(date, slot)
       ''';
   }
@@ -135,7 +139,9 @@ class GeneralScheduleRepository {
   }
 
   Future<List<DoorModelOption>> fetchDoorModels({String? doorTypeCode}) async {
-    var query = _client.from('door_models').select('id, name, door_type, color');
+    var query = _client
+        .from('door_models')
+        .select('id, name, door_type, color');
     if (doorTypeCode != null && doorTypeCode.isNotEmpty) {
       query = query.eq('door_type', doorTypeCode);
     }
@@ -156,8 +162,16 @@ class GeneralScheduleRepository {
     String? modelName,
     List<ScheduleModelEntry> models = const [],
     Map<String, List<int>>? extraTeamSlots,
+    bool outsourced = false,
+    String outsourceTeam = '',
+    int? outsourceCost,
   }) async {
     final body = <String, dynamic>{
+      ...outsourceColumns(
+        outsourced: outsourced,
+        team: outsourceTeam,
+        cost: outsourceCost,
+      ),
       'site': site,
       'start': startYmd,
       'end_date': endYmd,
@@ -171,11 +185,15 @@ class GeneralScheduleRepository {
       body['models'] = models.map((e) => e.toJson()).toList();
     }
 
-    final insertRes =
-        await _client.from(_scheduleTable).insert(body).select().single();
+    final insertRes = await _client
+        .from(_scheduleTable)
+        .insert(body)
+        .select()
+        .single();
 
     final scheduleId = insertRes['id'].toString();
-    await _insertSlots(scheduleId, slotMap, extraTeamSlots);
+    // 외주 일정은 팀 칸을 차지하지 않는다 (slot 행 없음)
+    if (!outsourced) await _insertSlots(scheduleId, slotMap, extraTeamSlots);
 
     return fetchById(scheduleId);
   }
@@ -191,8 +209,16 @@ class GeneralScheduleRepository {
     String? modelName,
     List<ScheduleModelEntry> models = const [],
     Map<String, List<int>>? extraTeamSlots,
+    bool outsourced = false,
+    String outsourceTeam = '',
+    int? outsourceCost,
   }) async {
     final body = <String, dynamic>{
+      ...outsourceColumns(
+        outsourced: outsourced,
+        team: outsourceTeam,
+        cost: outsourceCost,
+      ),
       'site': site,
       'start': startYmd,
       'end_date': endYmd,
@@ -208,7 +234,25 @@ class GeneralScheduleRepository {
     await _client.from(_scheduleTable).update(body).eq('id', id);
 
     await _client.from(_slotsTable).delete().eq('schedule_id', id);
-    await _insertSlots(id, slotMap, extraTeamSlots);
+    if (!outsourced) await _insertSlots(id, slotMap, extraTeamSlots);
+  }
+
+  /// 외주 업체 고르기용 이름 (셔터 일정의 시공팀 목록 `install_team`). 실패하면 빈 목록.
+  Future<List<String>> fetchOutsourceTeamNames() async {
+    try {
+      final res = await _client
+          .from('install_team')
+          .select('name')
+          .order('sort_order');
+      return [
+        for (final r in res.whereType<Map>())
+          if ((r['name'] ?? '').toString().trim().isNotEmpty)
+            r['name'].toString().trim(),
+      ];
+    } catch (e) {
+      debugPrint('[fetchOutsourceTeamNames] $e');
+      return const [];
+    }
   }
 
   Future<void> delete(String id) async {
@@ -249,10 +293,7 @@ class GeneralScheduleRepository {
     try {
       final res = await _client.functions.invoke(
         fn,
-        body: {
-          'action': action,
-          'scheduleData': scheduleData,
-        },
+        body: {'action': action, 'scheduleData': scheduleData},
       );
       debugPrint('[$fn] status=${res.status} data=${res.data}');
       if (res.status >= 400) {
@@ -300,11 +341,7 @@ class GeneralScheduleRepository {
       final key = '$date|$slot';
       if (seen.contains(key)) return;
       seen.add(key);
-      rows.add({
-        'schedule_id': scheduleId,
-        'date': date,
-        'slot': slot,
-      });
+      rows.add({'schedule_id': scheduleId, 'date': date, 'slot': slot});
     }
 
     slotMap.forEach(add);

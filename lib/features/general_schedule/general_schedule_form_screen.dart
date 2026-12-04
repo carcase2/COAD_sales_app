@@ -18,6 +18,7 @@ class GeneralScheduleFormScreen extends ConsumerStatefulWidget {
     this.editing,
     this.initialStartYmd,
     this.initialSlotIndex,
+    this.initialOutsourced = false,
   });
 
   final ScheduleBranch branch;
@@ -26,6 +27,9 @@ class GeneralScheduleFormScreen extends ConsumerStatefulWidget {
 
   /// 빈 칸 탭 등록 시 고정할 slot (0~7).
   final int? initialSlotIndex;
+
+  /// 새로 등록할 때 외주로 시작 (팀 칸이 다 찬 날 등)
+  final bool initialOutsourced;
 
   @override
   ConsumerState<GeneralScheduleFormScreen> createState() =>
@@ -42,6 +46,11 @@ class _GeneralScheduleFormScreenState
   int _teamCount = 1;
   int _dayCount = 1;
   bool _saving = false;
+
+  /// 외주시공: 팀 칸을 쓰지 않고 달력에 따로 보인다
+  bool _outsourced = false;
+  final _outsourceTeamController = TextEditingController();
+  final _outsourceCostController = TextEditingController();
 
   final Map<String, int> _doorTypeQuantities = {};
   final Set<String> _selectedDoorCodes = {};
@@ -62,7 +71,13 @@ class _GeneralScheduleFormScreenState
       for (final code in editing.doorTypes) {
         _selectedDoorCodes.add(code);
       }
+      _outsourced = editing.outsourced;
+      _outsourceTeamController.text = editing.outsourceTeam;
+      if ((editing.outsourceCost ?? 0) > 0) {
+        _outsourceCostController.text = _formatWon(editing.outsourceCost!);
+      }
     } else {
+      _outsourced = widget.initialOutsourced;
       _startDate = DateTime.parse(initial);
       _endDate = DateTime.parse(initial);
       _dayCount = 1;
@@ -73,6 +88,8 @@ class _GeneralScheduleFormScreenState
   @override
   void dispose() {
     _siteController.dispose();
+    _outsourceTeamController.dispose();
+    _outsourceCostController.dispose();
     super.dispose();
   }
 
@@ -89,6 +106,17 @@ class _GeneralScheduleFormScreenState
   }
 
   String _ymd(DateTime d) => ymdSeoulFromDateTime(d);
+
+  static String _formatWon(int v) => v.toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+
+  int? get _outsourceCost {
+    final d = _outsourceCostController.text.replaceAll(RegExp(r'\D'), '');
+    final v = int.tryParse(d);
+    return v != null && v > 0 ? v : null;
+  }
 
   Future<void> _pickDate({required bool isStart}) async {
     final initial = isStart ? _startDate : _endDate;
@@ -165,7 +193,9 @@ class _GeneralScheduleFormScreenState
     required List<String> doorTypeCodes,
   }) async {
     final slotIndex = widget.initialSlotIndex;
-    if (slotIndex == null || widget.editing != null) return true;
+    if (slotIndex == null || widget.editing != null || _outsourced) {
+      return true;
+    }
 
     final result = await showDialog<bool>(
       context: context,
@@ -257,7 +287,10 @@ class _GeneralScheduleFormScreenState
     final editingId = widget.editing?.id;
 
     final SlotAssignmentResult assignment;
-    if (_teamCount > 1) {
+    if (_outsourced) {
+      // 외주 일정은 팀 칸을 차지하지 않는다
+      assignment = SlotAssignmentResult.success(const {});
+    } else if (_teamCount > 1) {
       assignment = assignMultiTeamSlots(
         grid: grid,
         startYmd: startYmd,
@@ -308,6 +341,9 @@ class _GeneralScheduleFormScreenState
           extraTeamSlots: assignment.teamSlotMap.isEmpty
               ? null
               : assignment.teamSlotMap,
+          outsourced: _outsourced,
+          outsourceTeam: _outsourceTeamController.text,
+          outsourceCost: _outsourceCost,
         );
         saved = await repo.fetchById(widget.editing!.id);
         try {
@@ -339,6 +375,9 @@ class _GeneralScheduleFormScreenState
           extraTeamSlots: assignment.teamSlotMap.isEmpty
               ? null
               : assignment.teamSlotMap,
+          outsourced: _outsourced,
+          outsourceTeam: _outsourceTeamController.text,
+          outsourceCost: _outsourceCost,
         );
         try {
           await repo.dispatchGeneralScheduleNotification(
@@ -387,6 +426,8 @@ class _GeneralScheduleFormScreenState
       'door_types': doorTypes,
       'user_name': userName,
       'sourceTab': _branch.sourceTab,
+      if (record.outsourced) 'outsourced': true,
+      if (record.outsourced) 'outsource_team': record.outsourceTeam,
       ..._optionalPayloadField('old_start_date', oldStart),
       ..._optionalPayloadField('old_end_date', oldEnd),
     };
@@ -577,33 +618,70 @@ class _GeneralScheduleFormScreenState
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Text('팀 수', style: Theme.of(context).textTheme.labelLarge),
+                    Text('시공', style: Theme.of(context).textTheme.labelLarge),
                     const SizedBox(height: 6),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: List.generate(kGeneralScheduleSlotsPerDay, (
-                          i,
-                        ) {
-                          final team = i + 1;
-                          final selected = _teamCount == team;
-                          return Padding(
-                            padding: EdgeInsets.only(
-                              right: i == kGeneralScheduleSlotsPerDay - 1
-                                  ? 0
-                                  : 8,
-                            ),
-                            child: ChoiceChip(
-                              label: Text('$team팀'),
-                              selected: selected,
-                              onSelected: (_) {
-                                setState(() => _teamCount = team);
-                              },
-                            ),
-                          );
-                        }),
-                      ),
+                    SegmentedButton<bool>(
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          label: Text(
+                            _branch == ScheduleBranch.daegu ? '지사팀' : '본사팀',
+                          ),
+                          icon: const Icon(Icons.groups_rounded),
+                        ),
+                        const ButtonSegment(
+                          value: true,
+                          label: Text('외주'),
+                          icon: Icon(Icons.handshake_outlined),
+                        ),
+                      ],
+                      selected: {_outsourced},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (v) =>
+                          setState(() => _outsourced = v.first),
                     ),
+                    if (_outsourced) ...[
+                      const SizedBox(height: 8),
+                      _OutsourceFields(
+                        branch: _branch,
+                        teamController: _outsourceTeamController,
+                        costController: _outsourceCostController,
+                        formatWon: _formatWon,
+                      ),
+                    ],
+                    if (!_outsourced) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '팀 수',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: List.generate(kGeneralScheduleSlotsPerDay, (
+                            i,
+                          ) {
+                            final team = i + 1;
+                            final selected = _teamCount == team;
+                            return Padding(
+                              padding: EdgeInsets.only(
+                                right: i == kGeneralScheduleSlotsPerDay - 1
+                                    ? 0
+                                    : 8,
+                              ),
+                              child: ChoiceChip(
+                                label: Text('$team팀'),
+                                selected: selected,
+                                onSelected: (_) {
+                                  setState(() => _teamCount = team);
+                                },
+                              ),
+                            );
+                          }),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     Text(
                       '도어 타입',
@@ -790,9 +868,9 @@ class _DatePickButton extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -800,18 +878,14 @@ class _DatePickButton extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.2,
-                      ),
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
                 ),
               ],
             ),
           ),
-          Icon(
-            Icons.calendar_today_rounded,
-            size: 16,
-            color: scheme.primary,
-          ),
+          Icon(Icons.calendar_today_rounded, size: 16, color: scheme.primary),
         ],
       ),
     );
@@ -996,6 +1070,104 @@ class _QtyIconButton extends StatelessWidget {
             color: enabled ? accent : scheme.onSurfaceVariant,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 외주 업체·팀 (시공팀 목록에서 고르거나 직접 입력) + 외주시공비 (선택)
+class _OutsourceFields extends ConsumerWidget {
+  const _OutsourceFields({
+    required this.branch,
+    required this.teamController,
+    required this.costController,
+    required this.formatWon,
+  });
+
+  final ScheduleBranch branch;
+  final TextEditingController teamController;
+  final TextEditingController costController;
+  final String Function(int) formatWon;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final names =
+        ref.watch(scheduleOutsourceTeamNamesProvider(branch)).valueOrNull ??
+        const <String>[];
+    final teamLabel = branch == ScheduleBranch.daegu ? '지사팀' : '본사팀';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withValues(alpha: 0.10),
+        border: Border.all(color: Colors.amber.shade600),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '외주 일정은 $teamLabel 칸을 차지하지 않고 달력에 따로 보입니다.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: teamController,
+            maxLength: 60,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: '외주 업체·팀',
+              hintText: '예: 대선1, ○○시공',
+              border: OutlineInputBorder(),
+              isDense: true,
+              counterText: '',
+            ),
+          ),
+          if (names.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: teamController,
+              builder: (context, v, _) => Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final n in names)
+                    ChoiceChip(
+                      label: Text(n),
+                      selected: v.text.trim() == n,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => teamController.text = n,
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          TextField(
+            controller: costController,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.right,
+            onChanged: (t) {
+              final d = t.replaceAll(RegExp(r'\D'), '');
+              final v = int.tryParse(d.length > 10 ? d.substring(0, 10) : d);
+              final next = v == null ? '' : formatWon(v);
+              if (next != t) {
+                costController.value = TextEditingValue(
+                  text: next,
+                  selection: TextSelection.collapsed(offset: next.length),
+                );
+              }
+            },
+            decoration: const InputDecoration(
+              labelText: '외주시공비 (선택)',
+              suffixText: '원',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ],
       ),
     );
   }

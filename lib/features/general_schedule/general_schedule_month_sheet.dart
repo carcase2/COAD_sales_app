@@ -23,9 +23,13 @@ class GeneralScheduleMonthCalendar extends StatefulWidget {
     this.orderedAssignees = const [],
     this.colorForAssignee,
     this.onRefresh,
+    this.outsourcedCountByDate = const {},
   });
 
   final GeneralScheduleDayGrid grid;
+
+  /// 날짜별 외주 일정 수 (팀 칸 밖, 날짜 옆에 '외n' 으로 보인다)
+  final Map<String, int> outsourcedCountByDate;
   final DateTime focusedMonth;
   final String assigneeFilter;
   final ValueChanged<DateTime> onPickDay;
@@ -115,8 +119,8 @@ class _GeneralScheduleMonthCalendarState
                   child: Text(
                     formatGeneralScheduleMonthTitle(stats.year, stats.month),
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 TextButton.icon(
@@ -143,7 +147,8 @@ class _GeneralScheduleMonthCalendarState
             calendarFormat: CalendarFormat.month,
             availableGestures: AvailableGestures.horizontalSwipe,
             startingDayOfWeek: StartingDayOfWeek.monday,
-            rowHeight: MediaQuery.orientationOf(context) == Orientation.landscape
+            rowHeight:
+                MediaQuery.orientationOf(context) == Orientation.landscape
                 ? 84
                 : 152,
             daysOfWeekHeight: 28,
@@ -203,8 +208,7 @@ class _GeneralScheduleMonthCalendarState
             calendarBuilders: CalendarBuilders(
               dowBuilder: (context, day) {
                 final wd = day.weekday;
-                final label =
-                    const ['월', '화', '수', '목', '금', '토', '일'][wd - 1];
+                final label = const ['월', '화', '수', '목', '금', '토', '일'][wd - 1];
                 final color =
                     generalScheduleWeekdayColor(wd) ?? scheme.onSurfaceVariant;
                 return Center(
@@ -230,9 +234,9 @@ class _GeneralScheduleMonthCalendarState
         const SizedBox(height: 8),
         Text(
           '날짜 탭 → 그날 칸 보기·바로 등록 · 만석은 빨간 테두리',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 8),
@@ -243,10 +247,7 @@ class _GeneralScheduleMonthCalendarState
       ],
     );
     if (widget.onRefresh == null) return list;
-    return RefreshIndicator(
-      onRefresh: widget.onRefresh!,
-      child: list,
-    );
+    return RefreshIndicator(onRefresh: widget.onRefresh!, child: list);
   }
 
   Widget _buildMonthDayCell(BuildContext context, DateTime day) {
@@ -273,12 +274,12 @@ class _GeneralScheduleMonthCalendarState
     final used = assigneeFilter == kGeneralScheduleAllAssignees
         ? occupiedSlotCount(grid, ymd)
         : slots
-            .where(
-              (c) =>
-                  c != null &&
-                  generalScheduleAssigneeLabel(c) == assigneeFilter,
-            )
-            .length;
+              .where(
+                (c) =>
+                    c != null &&
+                    generalScheduleAssigneeLabel(c) == assigneeFilter,
+              )
+              .length;
     final isFull = used >= kGeneralScheduleSlotsPerDay;
     final weekendColor = generalScheduleWeekdayColor(day.weekday);
 
@@ -299,11 +300,11 @@ class _GeneralScheduleMonthCalendarState
                   width: isToday ? 2 : 1.6,
                 )
               : isToday
-                  ? Border.all(color: scheme.primary, width: 2)
-                  : Border.all(
-                      color: scheme.outline.withValues(alpha: 0.42),
-                      width: 1,
-                    ),
+              ? Border.all(color: scheme.primary, width: 2)
+              : Border.all(
+                  color: scheme.outline.withValues(alpha: 0.42),
+                  width: 1,
+                ),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Column(
@@ -343,6 +344,25 @@ class _GeneralScheduleMonthCalendarState
                             : (weekendColor ?? scheme.onSurface),
                       ),
                     ),
+                  if ((widget.outsourcedCountByDate[ymd] ?? 0) > 0) ...[
+                    const SizedBox(width: 2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade600,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        '외${widget.outsourcedCountByDate[ymd]}',
+                        style: const TextStyle(
+                          fontSize: 7,
+                          height: 1.1,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (isFull) ...[
                     const SizedBox(width: 2),
                     Text(
@@ -510,9 +530,9 @@ class GeneralScheduleStatsBar extends StatelessWidget {
                     '${monthStats.usedSlots}/${monthStats.totalSlots} · '
                     '남은 ${monthStats.emptySlots} ($monthPct%)',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -579,9 +599,9 @@ class GeneralScheduleStatsBar extends StatelessWidget {
               '${formatGeneralScheduleMonthTitle(monthStats.year, monthStats.month)} '
               '${monthStats.usedSlots}/${monthStats.totalSlots}칸 사용 · '
               '${monthStats.emptySlots}칸 남음 ($monthPct%)',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 6),
             ClipRRect(
