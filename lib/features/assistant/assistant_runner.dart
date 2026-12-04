@@ -140,6 +140,7 @@ class AssistantRunner {
     final date = showFollow
         ? '예정 ${_shortDate(c.nextScheduledDate)}'
         : '접수 ${_shortDate(c.callDate ?? c.createdAt)}';
+    final region = c.regionLabel ?? c.regionName;
     return AssistantItem(
       title: (c.customerName?.trim().isNotEmpty ?? false)
           ? c.customerName!.trim()
@@ -147,8 +148,9 @@ class AssistantRunner {
       subtitle: _join([
         date,
         c.customerPhone,
-        c.regionLabel ?? c.regionName,
-        c.assignedTo,
+        region,
+        // 지역 표시에 담당자가 이미 있으면 다시 붙이지 않는다.
+        if (!(region ?? '').contains(c.assignedTo ?? '\u0000')) c.assignedTo,
         c.statusLabel,
       ]),
       icon: Icons.phone_in_talk_rounded,

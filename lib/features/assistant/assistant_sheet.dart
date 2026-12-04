@@ -20,6 +20,9 @@ Future<void> showAssistantSheet(BuildContext context) {
   );
 }
 
+/// 홈 AI 버튼(FAB)에 가리지 않도록 홈 목록 아래에 두는 여백.
+const double kHomeAiFabClearance = 88;
+
 const kAssistantExamples = [
   '오늘 미통화 보여줘',
   '지연 팔로우',

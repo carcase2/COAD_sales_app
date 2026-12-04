@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart' show kHomeAiFabClearance;
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/ux_action_dock.dart';
@@ -2603,6 +2604,8 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
           onRefresh: _onRefresh,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
+            // 끝까지 내리면 마지막 줄이 홈 AI 버튼 위로 올라오게.
+            padding: const EdgeInsets.only(bottom: kHomeAiFabClearance),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
               child: body,
