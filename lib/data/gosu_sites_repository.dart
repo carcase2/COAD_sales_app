@@ -291,7 +291,7 @@ class GosuSitesRepository {
     required String outcome,
     required String content,
     required String author,
-    required String nextCallYmd,
+    String? nextCallYmd,
     String? visitLabel,
   }) async {
     await _client.from('gosu_site_followups').insert({
@@ -299,8 +299,11 @@ class GosuSitesRepository {
       'stage': site.workerStatus,
       'result': gosuSiteCallResultText(round, outcome),
       'reason': content.trim(),
+      // 통화 결과 '취소'는 다음 통화가 없어 예정일 없이 남긴다.
       'next_action': visitLabel != null
           ? '$kGosuSiteVisitPrefix$visitLabel'
+          : nextCallYmd == null
+          ? null
           : '${round + 1}차 통화',
       'next_action_at': nextCallYmd,
       'author': author,

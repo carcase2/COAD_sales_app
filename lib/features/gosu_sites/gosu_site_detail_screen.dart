@@ -78,6 +78,9 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
   bool get _isCancel => _site.workerStatus == kGosuSiteCanceled;
   int get _round => nextGosuSiteRound(_followups);
 
+  /// 통화 결과가 '취소'면 다음 통화가 없으니 예정일을 받지 않는다.
+  bool get _needsNextCall => _isCall && _choice != kGosuSiteCallCancel;
+
   /// 날짜 선택기 결과(기기 로컬 자정) → `yyyy-MM-dd` 그대로.
   String _ymdOf(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -149,7 +152,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
         setState(() => _formError = '통화 내용을 적어 주세요');
         return;
       }
-      if (_nextCallYmd == null) {
+      if (_needsNextCall && _nextCallYmd == null) {
         setState(() => _formError = '${_round + 1}차 통화 예정일을 입력해 주세요');
         return;
       }
@@ -162,6 +165,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
     final repo = ref.read(gosuSitesRepositoryProvider);
     final round = _round;
     final wasVisit = _isCall && _choice == kGosuSiteVisitConfirmed;
+    final nextCallYmd = _needsNextCall ? _nextCallYmd : null;
     try {
       if (_isCall) {
         await repo.insertCall(
@@ -170,7 +174,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
           outcome: _choice!,
           content: content,
           author: author,
-          nextCallYmd: _nextCallYmd!,
+          nextCallYmd: nextCallYmd,
           visitLabel: wasVisit && _visitAt != null
               ? _visitLabel(_visitAt!)
               : null,
@@ -595,7 +599,14 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
               ),
             ),
           ],
-          if (_isCall) ...[
+          if (_isCall && !_needsNextCall) ...[
+            const SizedBox(height: 4),
+            Text(
+              '취소는 다음 통화 예정일 없이 저장됩니다. 고수에서 접수취소로 바꿔 주세요.',
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+            ),
+          ],
+          if (_needsNextCall) ...[
             const SizedBox(height: 10),
             Text(
               '${_round + 1}차 통화 예정일',
