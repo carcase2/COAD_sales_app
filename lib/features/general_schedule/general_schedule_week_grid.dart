@@ -32,7 +32,7 @@ class GeneralScheduleWeekGrid extends StatefulWidget {
   final String searchQuery;
   final ValueChanged<String> onDaySelected;
   final void Function(int slotIndex, String ymd, GeneralScheduleCell? cell)
-  onSlotTap;
+      onSlotTap;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -47,18 +47,14 @@ class GeneralScheduleWeekGridState extends State<GeneralScheduleWeekGrid> {
   @override
   void initState() {
     super.initState();
-    _controller = PageController(
-      initialPage: GeneralScheduleWeekGrid.centerIndex,
-    );
+    _controller = PageController(initialPage: GeneralScheduleWeekGrid.centerIndex);
   }
 
   @override
   void didUpdateWidget(covariant GeneralScheduleWeekGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedYmd != widget.selectedYmd) {
-      final oldSunday = seoulSundayWeekRangeContaining(
-        oldWidget.selectedYmd,
-      ).$1;
+      final oldSunday = seoulSundayWeekRangeContaining(oldWidget.selectedYmd).$1;
       final newSunday = seoulSundayWeekRangeContaining(widget.selectedYmd).$1;
       if (oldSunday != newSunday) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCenter());
@@ -87,8 +83,10 @@ class GeneralScheduleWeekGridState extends State<GeneralScheduleWeekGrid> {
     final sunday = seoulSundayWeekRangeContaining(widget.selectedYmd).$1;
     return List.generate(
       GeneralScheduleWeekGrid.weekPageCount,
-      (i) =>
-          addDaysToYmd(sunday, (i - GeneralScheduleWeekGrid.centerIndex) * 7),
+      (i) => addDaysToYmd(
+        sunday,
+        (i - GeneralScheduleWeekGrid.centerIndex) * 7,
+      ),
     );
   }
 
@@ -115,10 +113,7 @@ class GeneralScheduleWeekGridState extends State<GeneralScheduleWeekGrid> {
     if (index < 0 || index >= GeneralScheduleWeekGrid.weekPageCount) return;
     final sundays = _weekSundays();
     if (index >= sundays.length) return;
-    final target = addDaysToYmd(
-      sundays[index],
-      _weekdayOffset(widget.selectedYmd),
-    );
+    final target = addDaysToYmd(sundays[index], _weekdayOffset(widget.selectedYmd));
     if (target == widget.selectedYmd) return;
     HapticFeedback.selectionClick();
     widget.onDaySelected(target);
@@ -137,10 +132,7 @@ class GeneralScheduleWeekGridState extends State<GeneralScheduleWeekGrid> {
             onPageChanged: _onPageChanged,
             itemCount: sundays.length,
             itemBuilder: (context, index) {
-              final days = List.generate(
-                7,
-                (i) => addDaysToYmd(sundays[index], i),
-              );
+              final days = List.generate(7, (i) => addDaysToYmd(sundays[index], i));
               final table = _WeekTable(
                 days: days,
                 selectedYmd: widget.selectedYmd,
@@ -158,7 +150,10 @@ class GeneralScheduleWeekGridState extends State<GeneralScheduleWeekGrid> {
                 child: CustomScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
-                    SliverFillRemaining(hasScrollBody: false, child: table),
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: table,
+                    ),
                   ],
                 ),
               );
@@ -323,7 +318,7 @@ class _WeekTable extends StatelessWidget {
   final String searchQuery;
   final ValueChanged<String> onDaySelected;
   final void Function(int slotIndex, String ymd, GeneralScheduleCell? cell)
-  onSlotTap;
+      onSlotTap;
 
   @override
   Widget build(BuildContext context) {
@@ -332,14 +327,10 @@ class _WeekTable extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border.all(color: const Color(0xFF9CA3AF), width: 1.2),
-          borderRadius: const BorderRadius.vertical(
-            bottom: Radius.circular(10),
-          ),
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
         ),
         child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(
-            bottom: Radius.circular(10),
-          ),
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -403,7 +394,7 @@ class _WeekDayColumn extends StatelessWidget {
   final String searchQuery;
   final ValueChanged<String> onDaySelected;
   final void Function(int slotIndex, String ymd, GeneralScheduleCell? cell)
-  onSlotTap;
+      onSlotTap;
 
   @override
   Widget build(BuildContext context) {
@@ -435,18 +426,18 @@ class _WeekDayColumn extends StatelessWidget {
                   color: isToday
                       ? const Color(0xFF2563EB)
                       : isFull
-                      ? const Color(0xFFFECACA)
-                      : selected
-                      ? Colors.white
-                      : Colors.transparent,
+                          ? const Color(0xFFFECACA)
+                          : selected
+                              ? Colors.white
+                              : Colors.transparent,
                   border: Border.all(
                     color: isToday
                         ? const Color(0xFF1D4ED8)
                         : isFull
-                        ? const Color(0xFFF87171)
-                        : selected
-                        ? const Color(0xFF93C5FD)
-                        : Colors.white,
+                            ? const Color(0xFFF87171)
+                            : selected
+                                ? const Color(0xFF93C5FD)
+                                : Colors.white,
                     width: isToday || isFull || selected ? 2 : 1.5,
                   ),
                 ),
@@ -459,8 +450,8 @@ class _WeekDayColumn extends StatelessWidget {
                     color: isToday
                         ? Colors.white
                         : isFull
-                        ? const Color(0xFFB91C1C)
-                        : style.dateFg,
+                            ? const Color(0xFFB91C1C)
+                            : style.dateFg,
                   ),
                 ),
               ),
@@ -508,8 +499,7 @@ class _WeekSlotBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final filled = cell != null;
-    final mismatch =
-        filled &&
+    final mismatch = filled &&
         searchQuery.isNotEmpty &&
         !_cellMatchesQuery(cell!, searchQuery);
     final fill = filled

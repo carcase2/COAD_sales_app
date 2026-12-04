@@ -23,7 +23,8 @@ class GeneralScheduleMonthStats {
 
   int get emptySlots => totalSlots - usedSlots;
 
-  double get occupancyRate => totalSlots == 0 ? 0 : usedSlots / totalSlots;
+  double get occupancyRate =>
+      totalSlots == 0 ? 0 : usedSlots / totalSlots;
 }
 
 class GeneralScheduleUserSlotCount {
@@ -72,23 +73,24 @@ GeneralScheduleMonthStats computeMonthStats(
           : '미지정';
       userCounts[name] = (userCounts[name] ?? 0) + 1;
       final rawColor = cell.userColor?.trim();
-      if (userColors[name] == null && rawColor != null && rawColor.isNotEmpty) {
+      if (userColors[name] == null &&
+          rawColor != null &&
+          rawColor.isNotEmpty) {
         userColors[name] = rawColor;
       }
     }
   }
 
-  final byUser =
-      userCounts.entries
-          .map(
-            (e) => GeneralScheduleUserSlotCount(
-              name: e.key,
-              count: e.value,
-              color: userColors[e.key],
-            ),
-          )
-          .toList()
-        ..sort((a, b) => b.count.compareTo(a.count));
+  final byUser = userCounts.entries
+      .map(
+        (e) => GeneralScheduleUserSlotCount(
+          name: e.key,
+          count: e.value,
+          color: userColors[e.key],
+        ),
+      )
+      .toList()
+    ..sort((a, b) => b.count.compareTo(a.count));
 
   return GeneralScheduleMonthStats(
     year: year,
@@ -205,8 +207,8 @@ Color generalScheduleAssigneeAccent({
   if (fromDb != null) return fromDb;
 
   final index = _stableAssigneePaletteIndex(n);
-  return kGeneralScheduleAssigneePalette[index %
-      kGeneralScheduleAssigneePalette.length];
+  return kGeneralScheduleAssigneePalette[
+      index % kGeneralScheduleAssigneePalette.length];
 }
 
 /// 주간 달력 칸 색 — 담당자별 / 도어타입별 (COAD_home Calendar.tsx).
@@ -227,12 +229,11 @@ const Map<String, Color> kGeneralScheduleDoorTypeColors = {
 
 /// COAD_home `normalizeDoorTypes` — 코드 정렬 후 OS→SO 등 정규화.
 String normalizeGeneralScheduleDoorTypeKey(Iterable<String> doorTypes) {
-  final codes =
-      doorTypes
-          .map((e) => e.trim().toUpperCase())
-          .where((e) => e.isNotEmpty)
-          .toList()
-        ..sort();
+  final codes = doorTypes
+      .map((e) => e.trim().toUpperCase())
+      .where((e) => e.isNotEmpty)
+      .toList()
+    ..sort();
   if (codes.isEmpty) return '';
   final joined = codes.join();
   return switch (joined) {
@@ -250,8 +251,7 @@ Color generalScheduleDoorTypeBarColor(GeneralScheduleCell cell) {
   }
   final key = normalizeGeneralScheduleDoorTypeKey(cell.doorTypes);
   if (key.isEmpty) return kGeneralScheduleDoorTypeFallback;
-  return kGeneralScheduleDoorTypeColors[key] ??
-      kGeneralScheduleDoorTypeFallback;
+  return kGeneralScheduleDoorTypeColors[key] ?? kGeneralScheduleDoorTypeFallback;
 }
 
 Color generalScheduleBarColor({

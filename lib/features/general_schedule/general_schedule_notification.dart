@@ -26,22 +26,22 @@ class GeneralScheduleAlarmContext {
   final List<String> allowedGroupNames;
 
   Map<String, dynamic> toPayload() => {
-    'site': site,
-    'entered_by': enteredBy,
-    'entered_dates_summary': enteredDatesSummary,
-    'month_label': monthLabel,
-    'month_remaining_slots_after_today': monthRemainingSlotsAfterToday,
-    if (earliestEmptySlotYmd != null)
-      'earliest_empty_slot_date': earliestEmptySlotYmd,
-    if (earliestEmptySlotNumber != null)
-      'earliest_empty_slot_number': earliestEmptySlotNumber,
-    'alarm_lines': alarmLines(),
-    'alarm_text': alarmLines().join('\n'),
-    'notify_audience': {
-      'group_names': allowedGroupNames,
-      'include_admin_role': true,
-    },
-  };
+        'site': site,
+        'entered_by': enteredBy,
+        'entered_dates_summary': enteredDatesSummary,
+        'month_label': monthLabel,
+        'month_remaining_slots_after_today': monthRemainingSlotsAfterToday,
+        if (earliestEmptySlotYmd != null)
+          'earliest_empty_slot_date': earliestEmptySlotYmd,
+        if (earliestEmptySlotNumber != null)
+          'earliest_empty_slot_number': earliestEmptySlotNumber,
+        'alarm_lines': alarmLines(),
+        'alarm_text': alarmLines().join('\n'),
+        'notify_audience': {
+          'group_names': allowedGroupNames,
+          'include_admin_role': true,
+        },
+      };
 
   List<String> alarmLines() {
     final lines = <String>[
@@ -82,8 +82,8 @@ GeneralScheduleAlarmContext buildGeneralScheduleAlarmContext({
     site: record.site.trim(),
     enteredBy: actorName.trim().isEmpty
         ? (record.userName?.trim().isNotEmpty == true
-              ? record.userName!.trim()
-              : '미지정')
+            ? record.userName!.trim()
+            : '미지정')
         : actorName.trim(),
     enteredDatesSummary: formatGeneralScheduleEnteredDatesSummary(record),
     monthLabel: '$year년 $month월',
@@ -138,4 +138,7 @@ int countMonthEmptySlotsAfterToday(
 Map<String, dynamic> mergeGeneralScheduleTelegramPayload({
   required Map<String, dynamic> base,
   required GeneralScheduleAlarmContext alarm,
-}) => {...base, ...alarm.toPayload()};
+}) => {
+      ...base,
+      ...alarm.toPayload(),
+    };
