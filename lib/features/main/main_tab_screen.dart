@@ -1433,8 +1433,8 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
           sectionId: 'shortcuts',
           icon: Icons.auto_awesome_rounded,
           title: 'AI 비서',
-          subtitle: '말로 물어보면 미통화·팔로우·명함 등을 찾아 줘요',
-          keywords: const ['AI', '비서', '음성', '말로', '질문', '찾기'],
+          subtitle: '말로 물어보면 미통화·팔로우·명함·체크시트 등을 찾아 줘요',
+          keywords: const ['AI', '비서', '음성', '말로', '질문', '찾기', '체크시트'],
           onTap: () => closeDrawerThen(
             () => unawaited(showAssistantSheet(hostContext)),
           ),

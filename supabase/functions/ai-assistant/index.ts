@@ -42,13 +42,17 @@ const SYSTEM = `당신은 COAD(셔터·방화문 제조·시공 회사) 영업 �
 - 명함: 명함 수첩. 이름·회사·전화번호·메일로 찾음.
 - 자동문의고수(고수): 고수 사이트로 들어온 홈페이지 문의. "접수중"은 아직 통화로 방문일을 못 잡은 건. 고수 팔로업은 고수 건의 다음 통화 예정.
 - A/S(고객지원·에이에스·하자·수리): 고객지원 접수 건.
+- 체크시트: 시공 현장별로 MES 에 보관된 체크시트(TP1) 사진. 현장명(고객명·상호·주소 일부)으로 찾고, "3월", "작년 10월" 처럼 날짜가 있으면 year·month 로.
+- 사업자등록증: 보관함의 사업자등록증. 상호·대표자·사업자번호로 찾음.
+- 계약 요청(계약서 요청): 영업이 올린 계약서 작성 요청. 고객·현장명·요청번호(C-0001)로 찾음.
+- 발급 요청(발행 요청): 세금계산서 발급요청(tax_invoice), 이행증권(보증보험) 발급요청(performance_bond).
 - "내", "나", "제" 가 붙으면 mine_only 를 true 로.
 
 규칙:
 - 도구는 꼭 하나만 호출하세요. 날짜는 사용자 메시지에 적힌 오늘 날짜 기준으로 YYYY-MM-DD 로 계산하세요.
 - 특정 사람·회사·번호를 찾는 질문은 search_* 도구에 그 이름·회사·번호만 query 로 넣으세요("명함", "찾아줘" 같은 말은 빼세요).
   명함인지 영업 접수인지 분명하지 않으면 명함은 search_business_cards, 고객 문의 이력은 search_sales_calls.
-- 어느 도구로도 답할 수 없는 질문이면 도구를 부르지 말고, 이 비서가 할 수 있는 일(미통화·팔로우·접수·명함·고수·A/S 조회)을 한 문장으로 안내하세요.`
+- 어느 도구로도 답할 수 없는 질문이면 도구를 부르지 말고, 이 비서가 할 수 있는 일(미통화·팔로우·접수·명함·고수·A/S·체크시트·사업자등록증·계약 요청·발급 요청 조회)을 한 문장으로 안내하세요.`
 
 // 앱(lib/features/assistant/assistant_intent.dart)의 이름과 같아야 한다.
 const TOOLS = [
@@ -131,6 +135,63 @@ const TOOLS = [
       type: 'object',
       properties: { when: { type: 'string', enum: ['overdue', 'awaiting'] } },
       required: ['when'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'search_checksheets',
+    description:
+      '시공 현장 체크시트 찾기. query 는 현장명에 들어갈 말(고객명·상호·주소 일부, 비우면 최근 순). year·month 는 등록 연·월(없으면 null).',
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        year: { type: ['integer', 'null'] },
+        month: { type: ['integer', 'null'] },
+      },
+      required: ['query', 'year', 'month'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'search_business_licenses',
+    description: '사업자등록증 보관함을 상호·대표자·사업자번호·주소로 검색.',
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: { query: { type: 'string' } },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'search_contract_requests',
+    description:
+      '계약서 요청 찾기. query 는 고객·현장명·요청번호(비우면 전체), status 는 요청(처리 전)·완료·취소·all.',
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        status: { type: 'string', enum: ['요청', '완료', '취소', 'all'] },
+      },
+      required: ['query', 'status'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'search_issuance_requests',
+    description:
+      '세금계산서·이행증권 발급요청 찾기. domain 은 tax_invoice·performance_bond·all, query 는 고객·상호·품목·요청자(비우면 전체).',
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        domain: { type: 'string', enum: ['tax_invoice', 'performance_bond', 'all'] },
+        query: { type: 'string' },
+      },
+      required: ['domain', 'query'],
       additionalProperties: false,
     },
   },

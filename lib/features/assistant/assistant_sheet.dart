@@ -27,6 +27,8 @@ const kAssistantExamples = [
   '고수 접수중',
   'A/S 접수',
   '명함 찾아줘',
+  '체크시트 찾아줘',
+  '세금계산서 발급요청',
 ];
 
 class AssistantSheet extends ConsumerStatefulWidget {
@@ -99,7 +101,7 @@ class _AssistantSheetState extends ConsumerState<AssistantSheet> {
             title: '이렇게 물어보세요',
             message: reply.isNotEmpty
                 ? reply
-                : '미통화 · 팔로우 · 접수 · 명함 · 고수 · A/S 를 찾아 드려요.',
+                : '미통화 · 팔로우 · 접수 · 명함 · 고수 · A/S · 체크시트 · 사업자등록증 · 계약 요청 · 발급 요청을 찾아 드려요.',
           );
         });
         return;
@@ -413,8 +415,9 @@ class _AssistantSheetState extends ConsumerState<AssistantSheet> {
           ActionChip(
             label: Text(e),
             onPressed: () {
-              if (e == '명함 찾아줘') {
-                _controller.text = '명함 찾아줘 ';
+              if (e.endsWith('찾아줘')) {
+                // 누구·어느 현장인지 이어서 말하거나 쓰게 한다.
+                _controller.text = '$e ';
                 _controller.selection = TextSelection.collapsed(
                   offset: _controller.text.length,
                 );

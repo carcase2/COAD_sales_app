@@ -1,17 +1,27 @@
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
+import 'package:coad_customer_calls/data/business_license_repository.dart';
+import 'package:coad_customer_calls/data/checksheet_archive_repository.dart';
 import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
 import 'package:coad_customer_calls/data/support_call_log_repository.dart';
 import 'package:coad_customer_calls/data/temp_manager_logic.dart';
 import 'package:coad_customer_calls/features/assistant/assistant_intent.dart';
 import 'package:coad_customer_calls/features/business_cards/business_book_screen.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_detail_screen.dart';
+import 'package:coad_customer_calls/features/business_licenses/business_license_detail_screen.dart';
+import 'package:coad_customer_calls/features/checksheet/checksheet_search_screen.dart';
+import 'package:coad_customer_calls/features/contract/contract_request_page.dart';
+import 'package:coad_customer_calls/features/contract/contract_request_repository.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_reception_list_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_list_screen.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_list_screen.dart';
 import 'package:coad_customer_calls/features/home/home_providers.dart';
+import 'package:coad_customer_calls/features/issuance/issuance_completed_list_page.dart';
+import 'package:coad_customer_calls/features/issuance/issuance_filtered_list_page.dart';
+import 'package:coad_customer_calls/features/issuance/issuance_list_kind.dart';
+import 'package:coad_customer_calls/features/issuance/issuance_request_provider.dart';
 import 'package:coad_customer_calls/features/sales_calls/master_data_provider.dart';
 import 'package:coad_customer_calls/features/sales_calls/sales_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/sales_calls/sales_call_list_screen.dart';
@@ -99,6 +109,10 @@ class AssistantRunner {
       AssistantTool.gosuReceiving => _gosuReceiving(),
       AssistantTool.gosuFollow => _gosuFollow(intent),
       AssistantTool.asReceptions => _asReceptions(intent),
+      AssistantTool.searchChecksheets => _searchChecksheets(intent),
+      AssistantTool.searchBusinessLicenses => _searchBusinessLicenses(intent),
+      AssistantTool.searchContractRequests => _searchContractRequests(intent),
+      AssistantTool.searchIssuanceRequests => _searchIssuanceRequests(intent),
     };
   }
 
@@ -433,6 +447,199 @@ class AssistantRunner {
           )
           .toList(),
       openAll: openAll,
+    );
+  }
+
+  // ── 체크시트 ──────────────────────────────────────────
+
+  Future<AssistantAnswer> _searchChecksheets(AssistantIntent intent) async {
+    final user = ref.read(authControllerProvider);
+    if (!canViewChecksheets(user)) {
+      return const AssistantAnswer(
+        title: '체크시트 찾기',
+        message: '체크시트 보기 권한이 없습니다.',
+      );
+    }
+    final q = intent.str('query') ?? '';
+    final year = intent.integer('year');
+    final month = intent.integer('month');
+    final result = await ref
+        .read(checksheetArchiveRepositoryProvider)
+        .search(
+          query: q,
+          year: year,
+          month: (month != null && month >= 1 && month <= 12) ? month : null,
+          limit: kAssistantMaxItems,
+          userId: user?.id,
+        );
+    final when = [
+      if (year != null) '$year년',
+      if (month != null) '$month월',
+    ].join(' ');
+    final label = _join([if (q.isNotEmpty) '"$q"', when]);
+    return AssistantAnswer(
+      title: '체크시트 ${label.isEmpty ? '최근' : label} ${result.totalSites}곳',
+      items: result.sites
+          .map(
+            (site) => AssistantItem(
+              title: site.siteName,
+              subtitle: _join([
+                if (site.regDate != null) '등록 ${_shortDate(site.regDate)}',
+                site.modelName,
+                '${site.checksheetCount}장',
+              ]),
+              icon: Icons.fact_check_rounded,
+              page: (_) =>
+                  checksheetSiteGalleryPage(ref, site, highlightQuery: q),
+            ),
+          )
+          .toList(),
+      openAll: (_) => ChecksheetSearchScreen(initialQuery: q),
+      openAllLabel: '체크시트 화면으로',
+    );
+  }
+
+  // ── 사업자등록증 ──────────────────────────────────────
+
+  Future<AssistantAnswer> _searchBusinessLicenses(
+    AssistantIntent intent,
+  ) async {
+    final user = ref.read(authControllerProvider);
+    if (!canAccessBusinessLicenses(user)) {
+      return const AssistantAnswer(
+        title: '사업자등록증 찾기',
+        message: '사업자등록증 보관함 권한이 없습니다.',
+      );
+    }
+    final q = intent.str('query') ?? '';
+    final result = await ref
+        .read(businessLicenseRepositoryProvider)
+        .list(user: user!, query: q, limit: kAssistantMaxItems);
+    return AssistantAnswer(
+      title: q.isEmpty
+          ? '최근 사업자등록증 ${result.items.length}건'
+          : '사업자등록증 "$q" ${result.items.length}건',
+      items: result.items
+          .map(
+            (b) => AssistantItem(
+              title: b.companyName.trim().isNotEmpty ? b.companyName : b.bizNo,
+              subtitle: _join([b.bizNo, b.representative, b.address]),
+              icon: Icons.badge_rounded,
+              page: (_) => BusinessLicenseDetailScreen(initial: b),
+            ),
+          )
+          .toList(),
+      openAll: (_) => const BusinessBookScreen(initialTab: 1),
+      openAllLabel: '보관함으로',
+    );
+  }
+
+  // ── 계약 요청 ─────────────────────────────────────────
+
+  Future<AssistantAnswer> _searchContractRequests(
+    AssistantIntent intent,
+  ) async {
+    final user = ref.read(authControllerProvider);
+    final q = (intent.str('query') ?? '').toLowerCase();
+    final status = intent.str('status') ?? 'all';
+    final res = await ref
+        .read(contractRequestRepositoryProvider)
+        .list(user?.id ?? '');
+    final rows = res.requests.where((r) {
+      if (status != 'all' && r.status != status) return false;
+      if (q.isEmpty) return true;
+      final blob = [
+        r.requestNo,
+        r.clientName,
+        r.siteName,
+        r.siteAddress,
+        r.clientAddress,
+        r.items,
+        r.requesterName,
+      ].join(' ').toLowerCase();
+      return blob.contains(q);
+    }).toList();
+    final label = _join([
+      if (q.isNotEmpty) '"$q"',
+      if (status != 'all') status,
+    ]);
+    return AssistantAnswer(
+      title: '계약 요청 ${label.isEmpty ? '' : '$label '}${rows.length}건',
+      items: rows
+          .map(
+            (r) => AssistantItem(
+              title: _join([r.requestNo, r.clientName]),
+              subtitle: _join([
+                r.status,
+                r.siteName,
+                r.requesterName,
+                if (r.createdAt != null)
+                  '${r.createdAt!.toLocal().month}/${r.createdAt!.toLocal().day}',
+              ]),
+              icon: Icons.description_rounded,
+              page: (_) => const ContractRequestPage(),
+            ),
+          )
+          .toList(),
+      openAll: (_) => const ContractRequestPage(),
+      openAllLabel: '계약 요청 화면으로',
+    );
+  }
+
+  // ── 발급 요청 ─────────────────────────────────────────
+
+  Future<AssistantAnswer> _searchIssuanceRequests(
+    AssistantIntent intent,
+  ) async {
+    final service = ref.read(issuanceRequestServiceProvider);
+    final q = intent.str('query') ?? '';
+    final domainArg = intent.str('domain') ?? 'all';
+    final domains = switch (domainArg) {
+      'tax_invoice' => const [IssuanceDomain.taxInvoice],
+      'performance_bond' => const [IssuanceDomain.performanceBond],
+      _ => IssuanceDomain.values,
+    };
+    final rows = <IssuanceRequestRow>[];
+    for (final d in domains) {
+      rows.addAll(await service.fetchRows(d));
+    }
+    final seen = <String>{};
+    final matched =
+        rows
+            .where((r) => issuanceRowMatchesQuery(r, q))
+            .where((r) => seen.add('${r.domain.name}:${r.master['id']}'))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final kindLabel = switch (domainArg) {
+      'tax_invoice' => '세금계산서',
+      'performance_bond' => '이행증권',
+      _ => '발급',
+    };
+    return AssistantAnswer(
+      title: '$kindLabel 요청 ${q.isEmpty ? '' : '"$q" '}${matched.length}건',
+      items: matched.map((r) {
+        final masterId = r.master['id']?.toString();
+        final tax = r.domain == IssuanceDomain.taxInvoice;
+        return AssistantItem(
+          title: r.title,
+          subtitle: _join([
+            tax ? '세금계산서' : '이행증권',
+            r.createdAtText,
+            r.subtitle,
+          ]),
+          icon: tax ? Icons.receipt_long_rounded : Icons.verified_rounded,
+          page: (_) => r.isCompleted && !r.isPartial
+              ? IssuanceCompletedListPage(
+                  domain: r.domain,
+                  openMasterId: masterId,
+                )
+              : IssuanceFilteredListPage(
+                  domain: r.domain,
+                  kind: IssuanceListKind.all,
+                  openMasterId: masterId,
+                ),
+        );
+      }).toList(),
     );
   }
 }

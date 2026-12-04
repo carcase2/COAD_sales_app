@@ -73,6 +73,31 @@ void main() {
       expect(parse('오늘 접수 목록').tool, AssistantTool.salesReceptions);
     });
 
+    test('체크시트는 현장명만 남긴다', () {
+      final i = parse('삼성빌딩 현장 체크시트 찾아줘');
+      expect(i.tool, AssistantTool.searchChecksheets);
+      expect(i.args['query'], '삼성빌딩');
+    });
+
+    test('사업자등록증', () {
+      final i = parse('코아드 사업자등록증');
+      expect(i.tool, AssistantTool.searchBusinessLicenses);
+      expect(i.args['query'], '코아드');
+    });
+
+    test('세금계산서 발급요청', () {
+      final i = parse('대한건설 세금계산서 발급요청');
+      expect(i.tool, AssistantTool.searchIssuanceRequests);
+      expect(i.args['domain'], 'tax_invoice');
+      expect(i.args['query'], '대한건설');
+    });
+
+    test('계약 요청', () {
+      final i = parse('한빛 계약서 요청');
+      expect(i.tool, AssistantTool.searchContractRequests);
+      expect(i.args['query'], '한빛');
+    });
+
     test('모르는 질문은 null', () {
       expect(parseAssistantQueryLocally('점심 뭐 먹지'), isNull);
       expect(parseAssistantQueryLocally('   '), isNull);

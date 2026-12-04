@@ -12,7 +12,11 @@ enum AssistantTool {
   searchBusinessCards('search_business_cards'),
   gosuReceiving('gosu_receiving'),
   gosuFollow('gosu_follow'),
-  asReceptions('as_receptions');
+  asReceptions('as_receptions'),
+  searchChecksheets('search_checksheets'),
+  searchBusinessLicenses('search_business_licenses'),
+  searchContractRequests('search_contract_requests'),
+  searchIssuanceRequests('search_issuance_requests');
 
   const AssistantTool(this.wireName);
 
@@ -41,6 +45,13 @@ class AssistantIntent {
 
   bool flag(String key) => args[key] == true;
 
+  int? integer(String key) {
+    final v = args[key];
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    return int.tryParse(v?.toString() ?? '');
+  }
+
   static AssistantIntent? fromToolCall(String? name, Object? input) {
     final tool = AssistantTool.fromWire(name);
     if (tool == null) return null;
@@ -63,6 +74,20 @@ bool _hasAny(String text, List<String> words) => words.any(text.contains);
 String assistantSearchTerm(String query) {
   var s = query;
   const noise = [
+    '체크시트',
+    '체크 시트',
+    '현장',
+    '사업자등록증',
+    '사업자 등록증',
+    '등록증',
+    '사업자',
+    '계약서',
+    '계약',
+    '세금계산서',
+    '이행증권',
+    '발급',
+    '발행',
+    '요청',
     '명함수첩',
     '명함',
     '연락처',
@@ -113,6 +138,34 @@ AssistantIntent? parseAssistantQueryLocally(String query) {
     '제담당',
   ]);
   final today = _hasAny(q, const ['오늘', '금일']);
+
+  if (_hasAny(q, const ['체크시트', '체크쉬트', '첵시트'])) {
+    return AssistantIntent(AssistantTool.searchChecksheets, {
+      'query': assistantSearchTerm(query),
+      'year': null,
+      'month': null,
+    });
+  }
+  if (_hasAny(q, const ['사업자등록증', '등록증', '사업자번호'])) {
+    return AssistantIntent(AssistantTool.searchBusinessLicenses, {
+      'query': assistantSearchTerm(query),
+    });
+  }
+  if (_hasAny(q, const ['세금계산서', '이행증권', '발급요청', '발행요청'])) {
+    final domain = q.contains('세금계산서')
+        ? 'tax_invoice'
+        : (q.contains('이행증권') ? 'performance_bond' : 'all');
+    return AssistantIntent(AssistantTool.searchIssuanceRequests, {
+      'domain': domain,
+      'query': assistantSearchTerm(query),
+    });
+  }
+  if (q.contains('계약')) {
+    return AssistantIntent(AssistantTool.searchContractRequests, {
+      'query': assistantSearchTerm(query),
+      'status': 'all',
+    });
+  }
 
   final isAs = _hasAny(q, const ['a/s', 'as', '에이에스', '고객지원', '하자', '수리']);
   final isGosu = _hasAny(q, const ['고수', '홈페이지문의']);
