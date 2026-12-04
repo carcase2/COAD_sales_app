@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -680,6 +682,29 @@ String _contentTypeOf(String path) {
   };
 }
 
+/// 아이폰 사진(HEIC·HEIF)을 JPEG 로 바꾼다. 서버 인식은 JPG·PNG·WEBP·PDF 만 받고,
+/// 받는 쪽(총무·보관함)에서도 JPEG 가 잘 열린다. 바꾸지 못하면 null (원본을 그대로 쓴다).
+Future<String?> _heicToJpeg(String path) async {
+  try {
+    final dir = await getTemporaryDirectory();
+    final base = path.split(Platform.pathSeparator).last;
+    final stem = base.contains('.')
+        ? base.substring(0, base.lastIndexOf('.'))
+        : base;
+    final out = await FlutterImageCompress.compressAndGetFile(
+      path,
+      '${dir.path}/${DateTime.now().millisecondsSinceEpoch}_$stem.jpg',
+      quality: 85,
+      minWidth: 2000,
+      minHeight: 2000,
+      format: CompressFormat.jpeg,
+    );
+    return out?.path;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// 새 요청 / 고치기 화면. 저장하면 서버가 돌려준 요청을 pop 한다.
 class ContractRequestFormPage extends ConsumerStatefulWidget {
   const ContractRequestFormPage({super.key, this.editing});
@@ -985,6 +1010,10 @@ class _ContractRequestFormPageState
       return;
     }
     if (path == null || !mounted) return;
+    if (_contentTypeOf(path) == 'image/heic') {
+      path = await _heicToJpeg(path) ?? path;
+      if (!mounted) return;
+    }
     final file = File(path);
     if (await file.length() > contractMaxFileBytes) {
       _snack('파일은 20MB 이하만 올릴 수 있습니다.');
@@ -1023,6 +1052,10 @@ class _ContractRequestFormPageState
       }
       if (!mounted) return;
       if (doc.docType == 'business_license') license = doc;
+      // PDF 명함이나 사업자등록증 칸에 올린 명함도 읽은 내용으로 명함첩에 넣는다
+      if (card == null && doc.docType == 'business_card') {
+        card = businessCardFromContractDoc(doc);
+      }
       await _applyDoc(doc, p.kind, p.name);
     } catch (e) {
       card = null;
@@ -1171,12 +1204,15 @@ class _ContractRequestFormPageState
         return;
       }
       var imageUrl = '';
-      try {
-        imageUrl = await ref
-            .read(b2UploadRepositoryProvider)
-            .uploadBusinessCardFile(filePath: p.file.path, userId: user.id);
-      } catch (_) {
-        // 사진을 못 올려도 명함 정보는 남긴다
+      // 명함첩은 사진만 보여 준다. PDF 명함은 내용만 남기고 원본은 계약서 요청 첨부에 둔다.
+      if (p.isImage) {
+        try {
+          imageUrl = await ref
+              .read(b2UploadRepositoryProvider)
+              .uploadBusinessCardFile(filePath: p.file.path, userId: user.id);
+        } catch (_) {
+          // 사진을 못 올려도 명함 정보는 남긴다
+        }
       }
       final created = await repo.create(
         user: user,
@@ -1184,6 +1220,7 @@ class _ContractRequestFormPageState
       );
       final memo = [
         site.isEmpty ? '계약서 작성 요청에서 등록' : '계약서 작성 요청에서 등록 (현장: $site)',
+        if (!p.isImage) 'PDF 명함 — 원본은 계약서 작성 요청 첨부에 있습니다.',
         card.memoWithWebsite,
       ].where((e) => e.trim().isNotEmpty).join('\n');
       await repo.addComment(user: user, cardId: created.id, body: memo);

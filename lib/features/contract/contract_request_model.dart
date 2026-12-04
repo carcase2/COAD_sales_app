@@ -645,6 +645,18 @@ RecognizedDocument contractDocFromBusinessCard(BusinessCardResult c) =>
       'email': c.email,
     });
 
+/// 서버 인식(PDF 명함 등)으로 읽은 명함을 명함첩에 넣을 형태로 바꾼다.
+BusinessCardResult businessCardFromContractDoc(RecognizedDocument d) =>
+    BusinessCardResult(
+      name: d.personName,
+      company: d.companyName,
+      title: d.personTitle,
+      phone: d.mobile,
+      officePhone: d.phone,
+      email: d.email,
+      address: d.address,
+    );
+
 /// 인식 결과로 칸 하나를 채울 제안. status: fill(빈 칸) / differs(다른 값 있음)
 typedef ContractSuggestion = ({
   String key,
