@@ -49,8 +49,6 @@ class _GeneralScheduleFormScreenState
 
   /// 외주시공: 팀 칸을 쓰지 않고 달력에 따로 보인다
   bool _outsourced = false;
-  final _outsourceTeamController = TextEditingController();
-  final _outsourceCostController = TextEditingController();
 
   final Map<String, int> _doorTypeQuantities = {};
   final Set<String> _selectedDoorCodes = {};
@@ -72,10 +70,6 @@ class _GeneralScheduleFormScreenState
         _selectedDoorCodes.add(code);
       }
       _outsourced = editing.outsourced;
-      _outsourceTeamController.text = editing.outsourceTeam;
-      if ((editing.outsourceCost ?? 0) > 0) {
-        _outsourceCostController.text = _formatWon(editing.outsourceCost!);
-      }
     } else {
       _outsourced = widget.initialOutsourced;
       _startDate = DateTime.parse(initial);
@@ -88,8 +82,6 @@ class _GeneralScheduleFormScreenState
   @override
   void dispose() {
     _siteController.dispose();
-    _outsourceTeamController.dispose();
-    _outsourceCostController.dispose();
     super.dispose();
   }
 
@@ -106,17 +98,6 @@ class _GeneralScheduleFormScreenState
   }
 
   String _ymd(DateTime d) => ymdSeoulFromDateTime(d);
-
-  static String _formatWon(int v) => v.toString().replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => ',',
-  );
-
-  int? get _outsourceCost {
-    final d = _outsourceCostController.text.replaceAll(RegExp(r'\D'), '');
-    final v = int.tryParse(d);
-    return v != null && v > 0 ? v : null;
-  }
 
   Future<void> _pickDate({required bool isStart}) async {
     final initial = isStart ? _startDate : _endDate;
@@ -342,8 +323,6 @@ class _GeneralScheduleFormScreenState
               ? null
               : assignment.teamSlotMap,
           outsourced: _outsourced,
-          outsourceTeam: _outsourceTeamController.text,
-          outsourceCost: _outsourceCost,
         );
         saved = await repo.fetchById(widget.editing!.id);
         try {
@@ -376,8 +355,6 @@ class _GeneralScheduleFormScreenState
               ? null
               : assignment.teamSlotMap,
           outsourced: _outsourced,
-          outsourceTeam: _outsourceTeamController.text,
-          outsourceCost: _outsourceCost,
         );
         try {
           await repo.dispatchGeneralScheduleNotification(
@@ -642,11 +619,11 @@ class _GeneralScheduleFormScreenState
                     ),
                     if (_outsourced) ...[
                       const SizedBox(height: 8),
-                      _OutsourceFields(
-                        branch: _branch,
-                        teamController: _outsourceTeamController,
-                        costController: _outsourceCostController,
-                        formatWon: _formatWon,
+                      Text(
+                        '외주 일정은 ${_branch == ScheduleBranch.daegu ? '지사팀' : '본사팀'} 칸을 차지하지 않고 달력에 따로 보입니다.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Colors.amber.shade900,
+                        ),
                       ),
                     ],
                     if (!_outsourced) ...[
@@ -1070,104 +1047,6 @@ class _QtyIconButton extends StatelessWidget {
             color: enabled ? accent : scheme.onSurfaceVariant,
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 외주 업체·팀 (시공팀 목록에서 고르거나 직접 입력) + 외주시공비 (선택)
-class _OutsourceFields extends ConsumerWidget {
-  const _OutsourceFields({
-    required this.branch,
-    required this.teamController,
-    required this.costController,
-    required this.formatWon,
-  });
-
-  final ScheduleBranch branch;
-  final TextEditingController teamController;
-  final TextEditingController costController;
-  final String Function(int) formatWon;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final names =
-        ref.watch(scheduleOutsourceTeamNamesProvider(branch)).valueOrNull ??
-        const <String>[];
-    final teamLabel = branch == ScheduleBranch.daegu ? '지사팀' : '본사팀';
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: 0.10),
-        border: Border.all(color: Colors.amber.shade600),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '외주 일정은 $teamLabel 칸을 차지하지 않고 달력에 따로 보입니다.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: teamController,
-            maxLength: 60,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: '외주 업체·팀',
-              hintText: '예: 대선1, ○○시공',
-              border: OutlineInputBorder(),
-              isDense: true,
-              counterText: '',
-            ),
-          ),
-          if (names.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: teamController,
-              builder: (context, v, _) => Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final n in names)
-                    ChoiceChip(
-                      label: Text(n),
-                      selected: v.text.trim() == n,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => teamController.text = n,
-                    ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          TextField(
-            controller: costController,
-            keyboardType: TextInputType.number,
-            textAlign: TextAlign.right,
-            onChanged: (t) {
-              final d = t.replaceAll(RegExp(r'\D'), '');
-              final v = int.tryParse(d.length > 10 ? d.substring(0, 10) : d);
-              final next = v == null ? '' : formatWon(v);
-              if (next != t) {
-                costController.value = TextEditingValue(
-                  text: next,
-                  selection: TextSelection.collapsed(offset: next.length),
-                );
-              }
-            },
-            decoration: const InputDecoration(
-              labelText: '외주시공비 (선택)',
-              suffixText: '원',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-        ],
       ),
     );
   }

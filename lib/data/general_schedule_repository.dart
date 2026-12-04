@@ -237,24 +237,6 @@ class GeneralScheduleRepository {
     if (!outsourced) await _insertSlots(id, slotMap, extraTeamSlots);
   }
 
-  /// 외주 업체 고르기용 이름 (셔터 일정의 시공팀 목록 `install_team`). 실패하면 빈 목록.
-  Future<List<String>> fetchOutsourceTeamNames() async {
-    try {
-      final res = await _client
-          .from('install_team')
-          .select('name')
-          .order('sort_order');
-      return [
-        for (final r in res.whereType<Map>())
-          if ((r['name'] ?? '').toString().trim().isNotEmpty)
-            r['name'].toString().trim(),
-      ];
-    } catch (e) {
-      debugPrint('[fetchOutsourceTeamNames] $e');
-      return const [];
-    }
-  }
-
   Future<void> delete(String id) async {
     await _client.from(_scheduleTable).delete().eq('id', id);
   }

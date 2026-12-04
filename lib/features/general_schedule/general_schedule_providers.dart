@@ -52,14 +52,6 @@ final scheduleOutsourcedProvider = Provider.autoDispose
       return buildOutsourcedByDate(records);
     });
 
-/// 외주 업체 고르기용 이름 (시공팀 목록)
-final scheduleOutsourceTeamNamesProvider = FutureProvider.autoDispose
-    .family<List<String>, ScheduleBranch>((ref, branch) {
-      return ref
-          .watch(scheduleRepositoryProvider(branch))
-          .fetchOutsourceTeamNames();
-    });
-
 /// door_types 는 본사·대구 공용 마스터.
 final scheduleDoorTypesProvider = FutureProvider.autoDispose
     .family<List<DoorTypeOption>, ScheduleBranch>((ref, branch) async {
