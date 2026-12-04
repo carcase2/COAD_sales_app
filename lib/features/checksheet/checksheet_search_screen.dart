@@ -107,6 +107,28 @@ List<MesArchiveKind> allowedArchiveKinds(
   return kinds;
 }
 
+/// 체크시트를 볼 수 있는 직원인가 (메뉴 '체크시트'와 같은 기준).
+bool canViewChecksheets(AppUser? user) =>
+    isAppAdmin(user) ||
+    (user?.permissions.contains('mes_images_checksheet') ?? false);
+
+/// 다른 화면(AI 비서 등)에서 현장 하나의 체크시트를 바로 연다.
+Widget checksheetSiteGalleryPage(
+  WidgetRef ref,
+  ChecksheetSite site, {
+  String highlightQuery = '',
+}) {
+  final user = ref.read(authControllerProvider);
+  final repo = ref.read(checksheetArchiveRepositoryProvider);
+  return _ChecksheetGalleryScreen(
+    site: site,
+    photoLabel: _kindTabLabel(MesArchiveKind.checksheet),
+    highlightQuery: highlightQuery,
+    resolveUrl: (path) => repo.absoluteMediaUrl(path, userId: user?.id),
+    headersForUrl: repo.mediaHttpHeadersForUrl,
+  );
+}
+
 String _kindTabLabel(MesArchiveKind k) =>
     k == MesArchiveKind.installAfter ? '시공사진' : '체크시트';
 
