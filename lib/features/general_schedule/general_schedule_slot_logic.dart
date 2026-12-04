@@ -24,7 +24,9 @@ List<GeneralScheduleCell?> normalizeGeneralScheduleDaySlots(
 }
 
 /// API 목록 → 날짜별 8칸 그리드 (page.tsx `fetchSchedules`와 동일).
-GeneralScheduleDayGrid buildGeneralScheduleGrid(List<GeneralScheduleRecord> rows) {
+GeneralScheduleDayGrid buildGeneralScheduleGrid(
+  List<GeneralScheduleRecord> rows,
+) {
   final grid = <String, List<GeneralScheduleCell?>>{};
   final teamCountById = <String, int>{};
 
@@ -294,9 +296,7 @@ SlotAssignmentResult assignSingleTeamSlots({
       }
     }
     if (picked == null) {
-      return SlotAssignmentResult.failure(
-        '$dateStr 날짜에 빈 칸이 없습니다.',
-      );
+      return SlotAssignmentResult.failure('$dateStr 날짜에 빈 칸이 없습니다.');
     }
     slotMap[dateStr] = picked;
     cursor = cursor.add(const Duration(days: 1));
@@ -368,10 +368,7 @@ SlotAssignmentResult assignMultiTeamSlots({
     current = current.add(const Duration(days: 1));
   }
 
-  return SlotAssignmentResult.success(
-    slotMap,
-    teamSlotMap: teamSlotMap,
-  );
+  return SlotAssignmentResult.success(slotMap, teamSlotMap: teamSlotMap);
 }
 
 class SlotAssignmentResult {
@@ -385,12 +382,11 @@ class SlotAssignmentResult {
   factory SlotAssignmentResult.success(
     Map<String, int> slotMap, {
     Map<String, List<int>> teamSlotMap = const {},
-  }) =>
-      SlotAssignmentResult._(
-        ok: true,
-        slotMap: slotMap,
-        teamSlotMap: teamSlotMap,
-      );
+  }) => SlotAssignmentResult._(
+    ok: true,
+    slotMap: slotMap,
+    teamSlotMap: teamSlotMap,
+  );
 
   factory SlotAssignmentResult.failure(String message) =>
       SlotAssignmentResult._(ok: false, errorMessage: message);

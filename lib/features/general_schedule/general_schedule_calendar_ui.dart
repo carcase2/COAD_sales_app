@@ -60,7 +60,9 @@ class GeneralScheduleCalendarViewToggle extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: selected ? const Color(0xFF1D4ED8) : const Color(0xFF4B5563),
+                color: selected
+                    ? const Color(0xFF1D4ED8)
+                    : const Color(0xFF4B5563),
               ),
             ),
           ),
@@ -105,7 +107,10 @@ class GeneralScheduleCalendarViewToggle extends StatelessWidget {
               onTap: onToday,
               borderRadius: BorderRadius.circular(8),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 child: Text(
                   '오늘',
                   style: TextStyle(
@@ -374,19 +379,20 @@ class GeneralScheduleAssigneeFilterBar extends StatelessWidget {
                     assignee,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight:
-                          isSelected ? FontWeight.w800 : FontWeight.w600,
+                      fontWeight: isSelected
+                          ? FontWeight.w800
+                          : FontWeight.w600,
                       color: color,
                     ),
                   ),
                   const SizedBox(width: 5),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? color
-                          : color.withValues(alpha: 0.12),
+                      color: isSelected ? color : color.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
@@ -441,6 +447,7 @@ class GeneralScheduleAutoScrollText extends StatefulWidget {
 
   final String text;
   final TextStyle style;
+
   /// 픽셀당 스크롤 시간(ms) — 클수록 느림.
   final double scrollMsPerPixel;
   final int pauseMs;
@@ -515,9 +522,9 @@ class _GeneralScheduleAutoScrollTextState
 
     final duration = Duration(
       milliseconds: (_segmentWidth * widget.scrollMsPerPixel).round().clamp(
-            3500,
-            16000,
-          ),
+        3500,
+        16000,
+      ),
     );
 
     while (mounted && generation == _loopGeneration) {
@@ -586,8 +593,9 @@ class _GeneralScheduleAutoScrollTextState
           });
         }
 
-        final boxHeight =
-            viewHeight.isFinite && viewHeight > 0 ? viewHeight : 14.0;
+        final boxHeight = viewHeight.isFinite && viewHeight > 0
+            ? viewHeight
+            : 14.0;
         final textStyle = widget.style;
         final textWidth = _measureTextWidth(label, textStyle);
         final needsScroll = textWidth > viewWidth + 0.5;
@@ -746,10 +754,7 @@ class GeneralScheduleMonthCellSiteList extends StatelessWidget {
         decoration: BoxDecoration(
           color: accent.withValues(alpha: 0.28),
           borderRadius: BorderRadius.circular(2),
-          border: Border.all(
-            color: accent.withValues(alpha: 0.55),
-            width: 0.7,
-          ),
+          border: Border.all(color: accent.withValues(alpha: 0.55), width: 0.7),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 1),
@@ -818,13 +823,13 @@ class GeneralScheduleStripSlotDots extends StatelessWidget {
         final name = active == null ? '' : generalScheduleAssigneeLabel(active);
         final accent = filled
             ? (onPrimary
-                ? scheme.onPrimary
-                : generalScheduleAssigneeAccent(
-                    name: name,
-                    userColor: active?.userColor,
-                    orderedAssignees: orderedAssignees,
-                    fallback: colorForAssignee?.call(name) ?? scheme.primary,
-                  ))
+                  ? scheme.onPrimary
+                  : generalScheduleAssigneeAccent(
+                      name: name,
+                      userColor: active?.userColor,
+                      orderedAssignees: orderedAssignees,
+                      fallback: colorForAssignee?.call(name) ?? scheme.primary,
+                    ))
             : null;
         return Expanded(
           child: Container(
@@ -836,8 +841,8 @@ class GeneralScheduleStripSlotDots extends StatelessWidget {
               color: filled
                   ? accent
                   : (onPrimary
-                      ? scheme.onPrimary.withValues(alpha: 0.22)
-                      : scheme.surfaceContainerHighest),
+                        ? scheme.onPrimary.withValues(alpha: 0.22)
+                        : scheme.surfaceContainerHighest),
               borderRadius: BorderRadius.circular(1),
             ),
           ),
@@ -896,17 +901,19 @@ class GeneralScheduleHorizontalSlotRow extends StatelessWidget {
           final filled = cell != null && visible;
           final active = filled ? cell : null;
           final siteLabel = (active?.site ?? '').trim();
-          final name =
-              active == null ? '' : generalScheduleAssigneeLabel(active);
+          final name = active == null
+              ? ''
+              : generalScheduleAssigneeLabel(active);
           final accent = filled
               ? (onPrimary
-                  ? scheme.onPrimary
-                  : generalScheduleAssigneeAccent(
-                      name: name,
-                      userColor: active?.userColor,
-                      orderedAssignees: orderedAssignees,
-                      fallback: colorForAssignee?.call(name) ?? scheme.primary,
-                    ))
+                    ? scheme.onPrimary
+                    : generalScheduleAssigneeAccent(
+                        name: name,
+                        userColor: active?.userColor,
+                        orderedAssignees: orderedAssignees,
+                        fallback:
+                            colorForAssignee?.call(name) ?? scheme.primary,
+                      ))
               : scheme.outlineVariant;
 
           final radius = BorderRadius.circular(compact ? 2 : 4);
@@ -914,51 +921,51 @@ class GeneralScheduleHorizontalSlotRow extends StatelessWidget {
             borderRadius: radius,
             clipBehavior: Clip.hardEdge,
             child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: filled
-                  ? (onPrimary
-                      ? accent.withValues(alpha: 0.32)
-                      : accent.withValues(alpha: 0.28))
-                  : (onPrimary
-                      ? scheme.onPrimary.withValues(alpha: 0.15)
-                      : scheme.primary.withValues(alpha: 0.07)),
-              borderRadius: radius,
-              border: Border.all(
+              decoration: BoxDecoration(
                 color: filled
-                    ? accent.withValues(alpha: onPrimary ? 0.55 : 0.55)
+                    ? (onPrimary
+                          ? accent.withValues(alpha: 0.32)
+                          : accent.withValues(alpha: 0.28))
                     : (onPrimary
-                        ? scheme.onPrimary.withValues(alpha: 0.35)
-                        : scheme.primary.withValues(alpha: 0.32)),
-                width: filled ? 0.9 : 0.5,
+                          ? scheme.onPrimary.withValues(alpha: 0.15)
+                          : scheme.primary.withValues(alpha: 0.07)),
+                borderRadius: radius,
+                border: Border.all(
+                  color: filled
+                      ? accent.withValues(alpha: onPrimary ? 0.55 : 0.55)
+                      : (onPrimary
+                            ? scheme.onPrimary.withValues(alpha: 0.35)
+                            : scheme.primary.withValues(alpha: 0.32)),
+                  width: filled ? 0.9 : 0.5,
+                ),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-              child: filled && siteLabel.isNotEmpty
-                  ? GeneralScheduleAutoScrollText(
-                      text: siteLabel,
-                      scrollMsPerPixel: 95,
-                      pauseMs: 1400,
-                      style: generalScheduleSlotLabelStyle(
-                        fontSize: fontSize,
-                        color: onPrimary ? Colors.white : accent,
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        '+',
-                        style: TextStyle(
-                          fontSize: compact ? 10 : 11,
-                          fontWeight: FontWeight.w900,
-                          height: 1.0,
-                          color: onPrimary
-                              ? scheme.onPrimary.withValues(alpha: 0.7)
-                              : scheme.primary.withValues(alpha: 0.75),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                child: filled && siteLabel.isNotEmpty
+                    ? GeneralScheduleAutoScrollText(
+                        text: siteLabel,
+                        scrollMsPerPixel: 95,
+                        pauseMs: 1400,
+                        style: generalScheduleSlotLabelStyle(
+                          fontSize: fontSize,
+                          color: onPrimary ? Colors.white : accent,
+                        ),
+                      )
+                    : Center(
+                        child: Text(
+                          '+',
+                          style: TextStyle(
+                            fontSize: compact ? 10 : 11,
+                            fontWeight: FontWeight.w900,
+                            height: 1.0,
+                            color: onPrimary
+                                ? scheme.onPrimary.withValues(alpha: 0.7)
+                                : scheme.primary.withValues(alpha: 0.75),
+                          ),
                         ),
                       ),
-                    ),
+              ),
             ),
-          ),
           );
 
           return Expanded(
@@ -973,8 +980,7 @@ class GeneralScheduleHorizontalSlotRow extends StatelessWidget {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: () => onSlotTap!(i, cell),
-                        borderRadius:
-                            BorderRadius.circular(compact ? 2 : 4),
+                        borderRadius: BorderRadius.circular(compact ? 2 : 4),
                         child: child,
                       ),
                     ),
@@ -1100,10 +1106,10 @@ class GeneralScheduleCollapsibleMonthStats extends StatelessWidget {
                     Text(
                       summary,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: scheme.onSurface,
-                            fontWeight: FontWeight.w700,
-                            height: 1.25,
-                          ),
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     ClipRRect(
@@ -1173,17 +1179,15 @@ Future<void> showGeneralScheduleMonthStatsSheet(
                   child: Text(
                     '${formatGeneralScheduleMonthTitle(stats.year, stats.month)} 통계',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 Expanded(
                   child: ListView(
                     controller: scrollController,
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    children: [
-                      GeneralScheduleMonthStatsDetail(stats: stats),
-                    ],
+                    children: [GeneralScheduleMonthStatsDetail(stats: stats)],
                   ),
                 ),
               ],
@@ -1197,10 +1201,7 @@ Future<void> showGeneralScheduleMonthStatsSheet(
 
 /// 월간 통계 상세 본문.
 class GeneralScheduleMonthStatsDetail extends StatelessWidget {
-  const GeneralScheduleMonthStatsDetail({
-    super.key,
-    required this.stats,
-  });
+  const GeneralScheduleMonthStatsDetail({super.key, required this.stats});
 
   final GeneralScheduleMonthStats stats;
 
@@ -1218,9 +1219,9 @@ class GeneralScheduleMonthStatsDetail extends StatelessWidget {
         Text(
           summary,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
+            color: scheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 12),
         Row(
@@ -1265,9 +1266,9 @@ class GeneralScheduleMonthStatsDetail extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             '담당자별 칸 수',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           ...stats.byUser.take(12).map((u) {
@@ -1339,9 +1340,7 @@ class _MonthStatsActionChip extends StatelessWidget {
       color: bg,
       shadowColor: Colors.transparent,
       shape: StadiumBorder(
-        side: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: 0.55),
-        ),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.55)),
       ),
       child: InkWell(
         onTap: onPressed,
@@ -1450,7 +1449,9 @@ class _GeneralScheduleAssigneeGroupedDayListState
   }
 
   @override
-  void didUpdateWidget(covariant GeneralScheduleAssigneeGroupedDayList oldWidget) {
+  void didUpdateWidget(
+    covariant GeneralScheduleAssigneeGroupedDayList oldWidget,
+  ) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.loginUserName != widget.loginUserName ||
         oldWidget.assigneeFilter != widget.assigneeFilter) {
@@ -1533,9 +1534,7 @@ class _GeneralScheduleAssigneeGroupedDayListState
           else
             _CollapsibleSectionHeader(
               title: '$groupKey 담당',
-              count: groups[groupKey]!
-                  .where((e) => e.cell != null)
-                  .length,
+              count: groups[groupKey]!.where((e) => e.cell != null).length,
               color: _assigneeColorFromGroup(groups[groupKey]!, scheme),
               expanded: _expandedGroups.contains(groupKey),
               isLoginUser: login != null && groupKey == login,
@@ -1569,8 +1568,8 @@ class _GeneralScheduleAssigneeGroupedDayListState
         child: Text(
           '선택한 담당자의 일정이 없습니다.',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       );
     }
@@ -1709,7 +1708,8 @@ class GeneralScheduleSlotLaneCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final isEmpty = cell == null;
     final normalizedQuery = searchQuery.trim().toLowerCase();
-    final isSearchMismatch = !isEmpty &&
+    final isSearchMismatch =
+        !isEmpty &&
         normalizedQuery.isNotEmpty &&
         !_generalScheduleCellMatchesQuery(cell!, normalizedQuery);
     final accent = isEmpty
@@ -1729,8 +1729,8 @@ class GeneralScheduleSlotLaneCard extends StatelessWidget {
       color: isEmpty
           ? scheme.surface
           : isSearchMismatch
-              ? scheme.surfaceContainerHigh
-              : scheme.surfaceContainerLowest,
+          ? scheme.surfaceContainerHigh
+          : scheme.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
         side: BorderSide(
@@ -1800,14 +1800,14 @@ class GeneralScheduleSlotLaneCard extends StatelessWidget {
                           ],
                         )
                       : compact
-                          ? _buildCompactFilled(
-                              context,
-                              scheme,
-                              accent,
-                              assignee,
-                              isSearchMismatch,
-                            )
-                          : _buildFullFilled(context, scheme),
+                      ? _buildCompactFilled(
+                          context,
+                          scheme,
+                          accent,
+                          assignee,
+                          isSearchMismatch,
+                        )
+                      : _buildFullFilled(context, scheme),
                 ),
               ),
               if (!isEmpty && !compact)
@@ -1921,10 +1921,7 @@ class GeneralScheduleSlotLaneCard extends StatelessWidget {
       children: [
         Text(
           cell!.site,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -1950,13 +1947,14 @@ class GeneralScheduleSlotLaneCard extends StatelessWidget {
             return Text(
               subtitle,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: doorLabel.isNotEmpty
-                        ? scheme.primary
-                        : scheme.onSurfaceVariant,
-                    fontWeight:
-                        doorLabel.isNotEmpty ? FontWeight.w600 : FontWeight.w400,
-                    fontSize: 11,
-                  ),
+                color: doorLabel.isNotEmpty
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant,
+                fontWeight: doorLabel.isNotEmpty
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                fontSize: 11,
+              ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             );
@@ -2030,7 +2028,7 @@ class GeneralScheduleWeekPanel extends StatefulWidget {
   final ValueChanged<String> onAssigneeChanged;
   final ValueChanged<String> onDaySelected;
   final void Function(int slotIndex, String ymd, GeneralScheduleCell? cell)
-      onSlotTap;
+  onSlotTap;
   final Future<void> Function() onRefresh;
   final String? loginUserName;
   final bool showAssigneeFilter;
@@ -2051,23 +2049,26 @@ class GeneralScheduleWeekPanelState extends State<GeneralScheduleWeekPanel> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dayStats = computeDayStats(widget.grid, widget.selectedYmd);
-    final slots = normalizeGeneralScheduleDaySlots(widget.grid[widget.selectedYmd]);
+    final slots = normalizeGeneralScheduleDaySlots(
+      widget.grid[widget.selectedYmd],
+    );
     final filteredUsed = widget.selectedAssignee == kGeneralScheduleAllAssignees
         ? dayStats.usedSlots
         : slots
-            .where(
-              (c) =>
-                  c != null &&
-                  generalScheduleAssigneeLabel(c) == widget.selectedAssignee,
-            )
-            .length;
+              .where(
+                (c) =>
+                    c != null &&
+                    generalScheduleAssigneeLabel(c) == widget.selectedAssignee,
+              )
+              .length;
     final slotSummary = widget.selectedAssignee == kGeneralScheduleAllAssignees
         ? (dayStats.emptySlots == 0
-            ? '${dayStats.totalSlots}/${dayStats.totalSlots} 만석'
-            : '${dayStats.usedSlots}/${dayStats.totalSlots}칸 · 남은 ${dayStats.emptySlots}')
+              ? '${dayStats.totalSlots}/${dayStats.totalSlots} 만석'
+              : '${dayStats.usedSlots}/${dayStats.totalSlots}칸 · 남은 ${dayStats.emptySlots}')
         : '$filteredUsed건';
-    final weekdayColor =
-        generalScheduleWeekdayColor(DateTime.parse(widget.selectedYmd).weekday);
+    final weekdayColor = generalScheduleWeekdayColor(
+      DateTime.parse(widget.selectedYmd).weekday,
+    );
     final dayLabel = formatYmdFlowLabelKo(widget.selectedYmd);
     final isSelectedToday = widget.selectedYmd == todayYmdSeoul();
     final isFullDay = widget.selectedAssignee == kGeneralScheduleAllAssignees
@@ -2137,11 +2138,11 @@ class GeneralScheduleWeekPanelState extends State<GeneralScheduleWeekPanel> {
                       '$dayLabel · $slotSummary'
                       '${widget.searchQuery.isEmpty ? '' : ' · 검색: ${widget.searchQuery}'}',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: isFullDay
-                                ? scheme.error
-                                : weekdayColor ?? scheme.onSurface,
-                          ),
+                        fontWeight: FontWeight.w700,
+                        color: isFullDay
+                            ? scheme.error
+                            : weekdayColor ?? scheme.onSurface,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2271,8 +2272,7 @@ class _WeekDateStripState extends State<_WeekDateStrip> {
           itemBuilder: (context, i) {
             final ymd = widget.days[i];
             final parts = ymd.split('-');
-            final dayNum =
-                parts.length == 3 ? int.tryParse(parts[2]) ?? 0 : 0;
+            final dayNum = parts.length == 3 ? int.tryParse(parts[2]) ?? 0 : 0;
             final isSelected = ymd == widget.selectedYmd;
             final isToday = ymd == todayYmdSeoul();
             final isFull = widget.assigneeFilter == kGeneralScheduleAllAssignees
@@ -2296,22 +2296,22 @@ class _WeekDateStripState extends State<_WeekDateStrip> {
                   color: isSelected
                       ? scheme.primary
                       : isFull
-                          ? scheme.errorContainer.withValues(alpha: 0.55)
-                          : isToday
-                              ? scheme.primaryContainer
-                              : Colors.transparent,
+                      ? scheme.errorContainer.withValues(alpha: 0.55)
+                      : isToday
+                      ? scheme.primaryContainer
+                      : Colors.transparent,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                     side: isSelected
                         ? BorderSide.none
                         : isToday
-                            ? BorderSide(color: scheme.primary, width: 2)
-                            : isFull
-                                ? BorderSide(
-                                    color: scheme.error.withValues(alpha: 0.7),
-                                    width: 1.5,
-                                  )
-                                : BorderSide.none,
+                        ? BorderSide(color: scheme.primary, width: 2)
+                        : isFull
+                        ? BorderSide(
+                            color: scheme.error.withValues(alpha: 0.7),
+                            width: 1.5,
+                          )
+                        : BorderSide.none,
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(10),
@@ -2332,9 +2332,8 @@ class _WeekDateStripState extends State<_WeekDateStrip> {
                               color: isSelected
                                   ? scheme.onPrimary
                                   : isToday
-                                      ? scheme.primary
-                                      : (weekendColor ??
-                                          scheme.onSurfaceVariant),
+                                  ? scheme.primary
+                                  : (weekendColor ?? scheme.onSurfaceVariant),
                             ),
                           ),
                           if (isToday && !isSelected)
@@ -2425,7 +2424,7 @@ class _WeekDaySlotsPager extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final ValueChanged<String> onDayChanged;
   final void Function(int slotIndex, String ymd, GeneralScheduleCell? cell)
-      onSlotTap;
+  onSlotTap;
   final String? loginUserName;
 
   @override

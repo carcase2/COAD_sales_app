@@ -10,10 +10,10 @@ class ScheduleModelEntry {
   final String? color;
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'quantity': quantity,
-        if (color != null) 'color': color,
-      };
+    'name': name,
+    'quantity': quantity,
+    if (color != null) 'color': color,
+  };
 
   factory ScheduleModelEntry.fromJson(Map<String, dynamic> json) {
     return ScheduleModelEntry(
@@ -40,6 +40,9 @@ class GeneralScheduleRecord {
     this.models = const [],
     this.slots = const [],
     this.teamCount = 1,
+    this.outsourced = false,
+    this.outsourceTeam = '',
+    this.outsourceCost,
   });
 
   final String id;
@@ -56,6 +59,19 @@ class GeneralScheduleRecord {
   final List<ScheduleModelEntry> models;
   final List<({String date, int slot})> slots;
   final int teamCount;
+
+  /// 외주시공: 본사(지사) 팀 칸(slot)을 차지하지 않고 기간으로만 따로 보인다.
+  final bool outsourced;
+
+  /// 외주 업체·팀 이름
+  final String outsourceTeam;
+
+  /// 외주시공비 (원, 선택)
+  final int? outsourceCost;
+
+  /// 달력에 보일 이름: '외주·업체'
+  String get outsourceLabel =>
+      outsourceTeam.trim().isEmpty ? '외주' : '외주·${outsourceTeam.trim()}';
 
   factory GeneralScheduleRecord.fromJson(
     Map<String, dynamic> json, {
@@ -112,6 +128,9 @@ class GeneralScheduleRecord {
       models: models,
       slots: slots,
       teamCount: teamCount,
+      outsourced: json['outsourced'] == true,
+      outsourceTeam: (json['outsource_team'] ?? '').toString().trim(),
+      outsourceCost: _int(json['outsource_cost']),
     );
   }
 }
@@ -142,11 +161,7 @@ class GeneralScheduleCell {
 }
 
 class DoorTypeOption {
-  const DoorTypeOption({
-    required this.code,
-    required this.name,
-    this.color,
-  });
+  const DoorTypeOption({required this.code, required this.name, this.color});
 
   final String code;
   final String name;

@@ -144,6 +144,8 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
       builder: (ctx) => _MonthDaySlotsSheet(
         ymd: ymd,
         slots: normalizeGeneralScheduleDaySlots(grid[ymd]),
+        outsourced:
+            ref.read(scheduleOutsourcedProvider(_branch))[ymd] ?? const [],
       ),
     );
     if (!mounted || result == null) return;
@@ -155,6 +157,11 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
           ref.read(scheduleGridProvider(_branch))[ymd],
         )[result.slotIndex];
         if (cell != null) await _openDetail(cell, result.slotIndex, ymd);
+      case _MonthDayActionKind.outsourced:
+        final r = result.record;
+        if (r != null) await _openRecordSheet(context, r);
+      case _MonthDayActionKind.addOutsourced:
+        await _openFullForm(initialStartYmd: ymd, initialOutsourced: true);
       case _MonthDayActionKind.week:
         _selectDayAndScroll(ymd, fromMonthPick: true);
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -319,6 +326,7 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
     GeneralScheduleRecord? editing,
     String? initialStartYmd,
     int? initialSlotIndex,
+    bool initialOutsourced = false,
   }) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -327,6 +335,7 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
           editing: editing,
           initialStartYmd: initialStartYmd,
           initialSlotIndex: initialSlotIndex,
+          initialOutsourced: initialOutsourced,
         ),
       ),
     );
@@ -667,7 +676,14 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
   ) async {
     if (!mounted) return;
     setState(() => _searchQuery = record.site);
+    await _openRecordSheet(hostContext, record);
+  }
 
+  /// 일정 상세 시트 → 수정·삭제 (검색 결과·외주 일정에서 연다).
+  Future<void> _openRecordSheet(
+    BuildContext hostContext,
+    GeneralScheduleRecord record,
+  ) async {
     var current = record;
     while (hostContext.mounted) {
       final primary = _recordPrimarySlot(current);
@@ -684,7 +700,8 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
       if (action == 'edit') {
         final saved = await Navigator.of(hostContext).push<bool>(
           MaterialPageRoute<bool>(
-            builder: (_) => GeneralScheduleFormScreen(editing: current),
+            builder: (_) =>
+                GeneralScheduleFormScreen(branch: _branch, editing: current),
           ),
         );
         if (saved == true) {
@@ -748,6 +765,7 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
 
     final recordsAsync = ref.watch(scheduleRecordsProvider(_branch));
     final grid = ref.watch(scheduleGridProvider(_branch));
+    final outsourced = ref.watch(scheduleOutsourcedProvider(_branch));
     final scheme = Theme.of(context).colorScheme;
     final selectedYmd = _ymd(_selectedDay);
     final statsAnchor = _calendarView == GeneralScheduleCalendarView.month
@@ -822,6 +840,13 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
                   if (!recordsAsync.isLoading) {
                     unawaited(_onQuickAddEarliest(grid));
                   }
+                case 'outsource':
+                  unawaited(
+                    _openFullForm(
+                      initialStartYmd: selectedYmd,
+                      initialOutsourced: true,
+                    ),
+                  );
                 case 'refresh':
                   if (!recordsAsync.isLoading) unawaited(_reload());
               }
@@ -853,6 +878,15 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.bolt_rounded),
                   title: Text('가장 빠른 빈 칸'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'outsource',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.handshake_outlined),
+                  title: Text('외주 일정 추가'),
                 ),
               ),
               PopupMenuItem(
@@ -924,6 +958,11 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
                     setState(() => _selectedAssigneeFilter = name);
                   },
                 ),
+              if (isWeekView && (outsourced[selectedYmd]?.isNotEmpty ?? false))
+                _OutsourcedStrip(
+                  items: outsourced[selectedYmd]!,
+                  onOpen: (r) => unawaited(_openRecordSheet(context, r)),
+                ),
               Expanded(
                 child: isWeekView
                     ? GeneralScheduleWeekGrid(
@@ -959,6 +998,10 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
                           );
                         }),
                         onPickDay: (day) => unawaited(_onMonthDayPicked(day)),
+                        outsourcedCountByDate: {
+                          for (final e in outsourced.entries)
+                            e.key: e.value.length,
+                        },
                       ),
               ),
             ],
@@ -986,21 +1029,31 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
   }
 }
 
-enum _MonthDayActionKind { add, detail, week }
+enum _MonthDayActionKind { add, detail, week, outsourced, addOutsourced }
 
 class _MonthDayAction {
-  const _MonthDayAction(this.kind, [this.slotIndex = 0]);
+  const _MonthDayAction(this.kind, [this.slotIndex = 0, this.record]);
 
   final _MonthDayActionKind kind;
   final int slotIndex;
+
+  /// [outsourced] 일 때 연 외주 일정
+  final GeneralScheduleRecord? record;
 }
 
 /// 월달력 날짜 탭 시트 — 그날 칸 목록. 빈 칸 → 등록, 찬 칸 → 상세.
 class _MonthDaySlotsSheet extends StatelessWidget {
-  const _MonthDaySlotsSheet({required this.ymd, required this.slots});
+  const _MonthDaySlotsSheet({
+    required this.ymd,
+    required this.slots,
+    this.outsourced = const [],
+  });
 
   final String ymd;
   final List<GeneralScheduleCell?> slots;
+
+  /// 그날 외주 일정 (팀 칸 밖)
+  final List<GeneralScheduleRecord> outsourced;
 
   @override
   Widget build(BuildContext context) {
@@ -1057,9 +1110,20 @@ class _MonthDaySlotsSheet extends StatelessWidget {
               child: ListView.separated(
                 controller: scrollController,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                itemCount: slots.length,
+                itemCount: outsourced.length + slots.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 6),
                 itemBuilder: (context, i) {
+                  if (i < outsourced.length) {
+                    final r = outsourced[i];
+                    return _OutsourcedTile(
+                      record: r,
+                      onTap: () => Navigator.pop(
+                        context,
+                        _MonthDayAction(_MonthDayActionKind.outsourced, 0, r),
+                      ),
+                    );
+                  }
+                  i -= outsourced.length;
                   final cell = slots[i];
                   return _MonthDaySlotTile(
                     index: i,
@@ -1081,22 +1145,47 @@ class _MonthDaySlotsSheet extends StatelessWidget {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: FilledButton.icon(
-                  onPressed: firstEmpty < 0
-                      ? null
-                      : () => Navigator.pop(
-                          context,
-                          _MonthDayAction(_MonthDayActionKind.add, firstEmpty),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: firstEmpty < 0
+                            ? null
+                            : () => Navigator.pop(
+                                context,
+                                _MonthDayAction(
+                                  _MonthDayActionKind.add,
+                                  firstEmpty,
+                                ),
+                              ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(50),
                         ),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(50),
-                  ),
-                  icon: const Icon(Icons.add_rounded),
-                  label: Text(
-                    firstEmpty < 0
-                        ? '빈 칸이 없습니다'
-                        : '이 날짜에 일정 추가 (${firstEmpty + 1}칸)',
-                  ),
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(
+                          firstEmpty < 0
+                              ? '빈 칸이 없습니다'
+                              : '일정 추가 (${firstEmpty + 1}칸)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(
+                        context,
+                        const _MonthDayAction(
+                          _MonthDayActionKind.addOutsourced,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 50),
+                      ),
+                      icon: const Icon(Icons.handshake_outlined, size: 18),
+                      label: const Text('외주'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1242,8 +1331,14 @@ class _ScheduleDetailSheet extends StatelessWidget {
               return '기간: ${record.start}';
             }()),
             Text('담당: ${record.userName ?? '—'}'),
-            if (record.teamCount > 1) Text('팀 수: ${record.teamCount}'),
-            Text('칸: ${slotIndex + 1} ($ymd)'),
+            if (record.outsourced) ...[
+              Text('시공: ${record.outsourceLabel}'),
+              if ((record.outsourceCost ?? 0) > 0)
+                Text('외주시공비: ${_won(record.outsourceCost!)}원'),
+            ] else ...[
+              if (record.teamCount > 1) Text('팀 수: ${record.teamCount}'),
+              Text('칸: ${slotIndex + 1} ($ymd)'),
+            ],
             if (models.isNotEmpty) ...[
               const SizedBox(height: 4),
               const Text('도어 · 수량'),
@@ -1382,6 +1477,107 @@ class _DialogSlotDots extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+String _won(int v) =>
+    v.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// 외주 일정 한 줄 (팀 칸 밖, 호박색 점선)
+class _OutsourcedTile extends StatelessWidget {
+  const _OutsourcedTile({required this.record, required this.onTap});
+
+  final GeneralScheduleRecord record;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final amber = Colors.amber.shade800;
+    return Material(
+      color: Colors.amber.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.amber.shade600),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.handshake_outlined, size: 18, color: amber),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      record.site,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      [
+                        record.outsourceLabel,
+                        if ((record.userName ?? '').isNotEmpty)
+                          record.userName!,
+                      ].join(' · '),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: amber,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 주간 보기: 고른 날의 외주 일정 (팀 칸 위에 따로)
+class _OutsourcedStrip extends StatelessWidget {
+  const _OutsourcedStrip({required this.items, required this.onOpen});
+
+  final List<GeneralScheduleRecord> items;
+  final ValueChanged<GeneralScheduleRecord> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, i) {
+          final r = items[i];
+          return ActionChip(
+            avatar: Icon(
+              Icons.handshake_outlined,
+              size: 16,
+              color: Colors.amber.shade800,
+            ),
+            label: Text('${r.outsourceLabel} ${r.site}'),
+            backgroundColor: Colors.amber.withValues(alpha: 0.12),
+            side: BorderSide(color: Colors.amber.shade600),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => onOpen(r),
+          );
+        },
+      ),
     );
   }
 }
