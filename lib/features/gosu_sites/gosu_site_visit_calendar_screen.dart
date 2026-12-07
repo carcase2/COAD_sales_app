@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_pipeline.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_detail_screen.dart';
+import 'package:coad_customer_calls/features/gosu_sites/gosu_site_schedule.dart';
 import 'package:coad_customer_calls/models/gosu_site.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
@@ -11,32 +14,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
 
-/// 달력에 올리는 날짜 종류 (고수 값 그대로)
-enum GosuDateKind {
-  visit('방문', 'onsite_at', '고수에 등록된 방문 예정일'),
-  measure('정밀실측', 'measured_at', '계약 후 정밀실측 (고수 계약완료 건)'),
-  install('설치', 'installed_at', '설치일 · 지났으면 설치한 날');
+/// 종류 칩을 길게 눌렀을 때 보이는 설명.
+String _kindDesc(GosuSiteEventKind k) => switch (k) {
+  GosuSiteEventKind.visit => '고수 방문 예정일 · 접수중 건은 앱에 적은 방문 예정일',
+  GosuSiteEventKind.measure => '계약 후 정밀실측일',
+  GosuSiteEventKind.install => '계약 후 설치일',
+  GosuSiteEventKind.tentative => '고수 설치일이 없을 때 영업 임시 시공일',
+  GosuSiteEventKind.call => '다음 통화 예정일',
+};
 
-  const GosuDateKind(this.label, this.column, this.desc);
-  final String label;
-  final String column;
-  final String desc;
-
-  DateTime? of(GosuSite s) => switch (this) {
-    GosuDateKind.visit => s.onsiteAt,
-    GosuDateKind.measure => s.measuredAt,
-    GosuDateKind.install => s.installedAt,
-  };
-}
-
-class _Event {
-  const _Event(this.kind, this.site, this.at);
-  final GosuDateKind kind;
-  final GosuSite site;
-  final DateTime at;
-}
-
-/// 홈페이지 문의(고수) 달력 — 방문 · 정밀실측 · 설치 (고수 날짜 기준).
+/// 홈페이지 문의(고수) 달력 — 방문 · 실측 · 설치 · 임시시공 · 통화.
+/// 일정 규칙·색은 자동문의고수 달력과 같다 ([loadGosuSiteEvents]).
 class GosuSiteVisitCalendarScreen extends ConsumerStatefulWidget {
   const GosuSiteVisitCalendarScreen({super.key});
 
@@ -49,10 +37,15 @@ class _GosuSiteVisitCalendarScreenState
     extends ConsumerState<GosuSiteVisitCalendarScreen> {
   late DateTime _focused;
   late DateTime _selected;
-  List<_Event> _events = [];
-  final Set<GosuDateKind> _kinds = GosuDateKind.values.toSet();
+  List<GosuSiteEvent> _events = [];
+  final Set<GosuSiteEventKind> _kinds = GosuSiteEventKind.values.toSet();
   bool _loading = true;
+  bool _loadedOnce = false;
   Object? _error;
+
+  /// 달력은 보이지만 일부·이번 달을 못 불러왔을 때 안내.
+  String? _notice;
+  int _generation = 0;
 
   @override
   void initState() {
@@ -65,56 +58,68 @@ class _GosuSiteVisitCalendarScreenState
   String _ymd(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  /// 'M/d(요일)'
+  String _dayLabel(DateTime d) =>
+      '${d.month}/${d.day}(${const ['월', '화', '수', '목', '금', '토', '일'][d.weekday - 1]})';
+
   Future<void> _load() async {
+    // 늦게 온 이전 달 응답이 새 달 화면을 덮지 않게.
+    final gen = ++_generation;
+    // 달을 넘길 때는 기존 목록을 그대로 두고 위에 얇은 진행 표시만.
     setState(() {
       _loading = true;
       _error = null;
     });
+    // 달력 칸에 보이는 앞뒤 달 날짜까지 — 앞뒤 1주.
+    final from = addDaysToYmd(
+      _ymd(DateTime(_focused.year, _focused.month, 1)),
+      -7,
+    );
+    final to = addDaysToYmd(
+      _ymd(DateTime(_focused.year, _focused.month + 1, 0)),
+      7,
+    );
+    var partial = false;
     try {
-      final from = _ymd(DateTime(_focused.year, _focused.month, 1));
-      final to = _ymd(DateTime(_focused.year, _focused.month + 1, 0));
-      final repo = ref.read(gosuSitesRepositoryProvider);
-      final results = await Future.wait([
-        for (final k in GosuDateKind.values)
-          repo.fetchDateBetween(k.column, from, to),
-      ]);
-      final events = <_Event>[];
-      for (var i = 0; i < GosuDateKind.values.length; i++) {
-        final k = GosuDateKind.values[i];
-        for (final s in results[i]) {
-          // 취소 건의 예정일은 빼고, 이미 끝난 날짜(설치한 날 등)는 그대로 둔다
-          if (s.workerStatus == kGosuSiteCanceled) continue;
-          final at = k.of(s);
-          if (at != null) events.add(_Event(k, s, at));
-        }
-      }
-      events.sort((a, b) => a.at.compareTo(b.at));
-      if (!mounted) return;
+      final events = await loadGosuSiteEvents(
+        ref.read(gosuSitesRepositoryProvider),
+        from,
+        to,
+        onPartialFailure: () => partial = true,
+      );
+      if (!mounted || gen != _generation) return;
       setState(() {
         _events = events;
         _loading = false;
+        _loadedOnce = true;
+        _notice = partial ? '일정 일부를 불러오지 못했습니다.' : null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _generation) return;
       setState(() {
         _error = e;
         _loading = false;
+        if (_loadedOnce) _notice = '이 기간 일정을 불러오지 못했습니다.';
       });
     }
   }
 
-  List<_Event> _forDay(DateTime day) {
+  List<GosuSiteEvent> _forDay(DateTime day) {
     final ymd = _ymd(day);
     return _events
-        .where((e) => _kinds.contains(e.kind) && ymdSeoulFromDateTime(e.at) == ymd)
+        .where((e) => _kinds.contains(e.kind) && e.ymd == ymd)
         .toList();
   }
 
-  Color _color(ColorScheme scheme, GosuDateKind k) => switch (k) {
-    GosuDateKind.visit => AppTokens.gosuAccent(scheme),
-    GosuDateKind.measure => scheme.tertiary,
-    GosuDateKind.install => scheme.primary,
-  };
+  Future<void> _openSite(GosuSite site) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GosuSiteDetailScreen(initial: site),
+      ),
+    );
+    // 상세에서 일정·상태를 바꿨을 수 있다.
+    if (mounted) unawaited(_load());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -135,13 +140,26 @@ class _GosuSiteVisitCalendarScreenState
             child: Wrap(
               spacing: 6,
               children: [
-                for (final k in GosuDateKind.values)
+                for (final k in GosuSiteEventKind.values)
                   Tooltip(
-                    message: k.desc,
+                    message: _kindDesc(k),
                     child: FilterChip(
                       label: Text(k.label),
+                      // 5종이 좁은 폰에서 두 줄을 넘기지 않게 체크 표시 없이 색으로만.
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      avatar: Center(
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: k.color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
                       selected: _kinds.contains(k),
-                      selectedColor: _color(scheme, k).withValues(alpha: 0.2),
+                      selectedColor: k.color.withValues(alpha: 0.2),
                       onSelected: (v) => setState(() {
                         if (v) {
                           _kinds.add(k);
@@ -154,7 +172,22 @@ class _GosuSiteVisitCalendarScreenState
               ],
             ),
           ),
-          TableCalendar<_Event>(
+          if (_notice != null)
+            InkWell(
+              onTap: _load,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Text(
+                  '$_notice 눌러서 다시 시도',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.error,
+                  ),
+                ),
+              ),
+            ),
+          TableCalendar<GosuSiteEvent>(
             firstDay: DateTime.utc(2020, 1, 1),
             lastDay: DateTime.utc(2035, 12, 31),
             focusedDay: _focused,
@@ -175,7 +208,7 @@ class _GosuSiteVisitCalendarScreenState
                 shape: BoxShape.circle,
               ),
             ),
-            calendarBuilders: CalendarBuilders<_Event>(
+            calendarBuilders: CalendarBuilders<GosuSiteEvent>(
               markerBuilder: (context, day, events) {
                 if (events.isEmpty) return null;
                 final kinds = events.map((e) => e.kind).toSet();
@@ -184,14 +217,14 @@ class _GosuSiteVisitCalendarScreenState
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (final k in GosuDateKind.values)
+                      for (final k in GosuSiteEventKind.values)
                         if (kinds.contains(k))
                           Container(
                             width: 6,
                             height: 6,
                             margin: const EdgeInsets.symmetric(horizontal: 1),
                             decoration: BoxDecoration(
-                              color: _color(scheme, k),
+                              color: k.color,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -209,21 +242,24 @@ class _GosuSiteVisitCalendarScreenState
               _load();
             },
           ),
-          const Divider(height: 1),
+          // 달을 넘겨 다시 불러오는 동안 — 목록은 그대로 두고 얇게만 표시.
+          _loading && _loadedOnce
+              ? const LinearProgressIndicator(minHeight: 2)
+              : const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '${_ymd(_selected)} · ${dayRows.length}건',
+                '${_dayLabel(_selected)} · ${dayRows.length}건',
                 style: const TextStyle(fontWeight: FontWeight.w900),
               ),
             ),
           ),
           Expanded(
-            child: _loading
+            child: !_loadedOnce && _loading
                 ? const AppLoading(message: '일정을 불러오는 중…')
-                : _error != null
+                : !_loadedOnce && _error != null
                 ? AppErrorState(
                     message: koreanErrorMessage(_error!),
                     onRetry: _load,
@@ -237,7 +273,6 @@ class _GosuSiteVisitCalendarScreenState
                     itemBuilder: (context, i) {
                       final e = dayRows[i];
                       final s = e.site;
-                      final time = formatSeoulMonthDayTime(e.at).split(' ').last;
                       return ListTile(
                         tileColor: scheme.surfaceContainerHighest.withValues(
                           alpha: 0.45,
@@ -247,33 +282,34 @@ class _GosuSiteVisitCalendarScreenState
                         ),
                         leading: CircleAvatar(
                           radius: 22,
-                          backgroundColor: _color(
-                            scheme,
-                            e.kind,
-                          ).withValues(alpha: 0.15),
-                          child: Text(
-                            e.kind.label,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w900,
-                              color: _color(scheme, e.kind),
+                          backgroundColor: e.kind.color.withValues(alpha: 0.15),
+                          // '임시시공'·큰 글씨에서도 원 밖으로 넘치지 않게 줄여서 맞춘다.
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                e.kind.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: e.kind.color,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                         title: Text(
-                          '${time == '00:00' ? '' : '$time · '}${s.displayName}',
+                          '${e.time == null ? '' : '${e.time} · '}${s.displayName}',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         subtitle: Text(
                           '${gosuSiteRegion(s)} · ${s.productLabel}\n담당 ${s.workerName ?? '미배정'} · ${gosuStageLabel(s)}',
                         ),
                         isThreeLine: true,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => GosuSiteDetailScreen(initial: s),
-                          ),
-                        ),
+                        onTap: () => _openSite(s),
                       );
                     },
                   ),

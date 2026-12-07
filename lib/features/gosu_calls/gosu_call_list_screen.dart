@@ -6,6 +6,7 @@ import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
+import 'package:coad_customer_calls/core/utils/phone_validation.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/widgets/search_highlight_text.dart';
 import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
@@ -21,6 +22,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum GosuWorkflowFilter { all, received, inProgress, closed, openFollow }
+
+/// 다음 페이지 요청 결과. stale = 그 사이 새로고침돼 버린 응답, busy = 다른 요청이 진행 중.
+enum _MoreResult { ok, failed, stale, busy }
 
 class GosuCallListScreen extends ConsumerStatefulWidget {
   const GosuCallListScreen({
@@ -57,6 +61,14 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
   String _query = '';
   int _offset = 0;
   int _generation = 0;
+
+  /// 새로고침(조용한 갱신 포함) 진행 중 — 이때 다음 페이지를 받으면 첫 페이지가 중복으로 붙는다.
+  bool _reloading = false;
+
+  /// 검색어가 있으면 아직 안 받은 뒤 페이지까지 이어서 불러온다 (검색은 받은 건만 대상이라).
+  bool _searchingMore = false;
+  bool _searchCapHit = false;
+  static const int _searchMaxPages = 20;
   late GosuWorkflowFilter _workflowFilter;
 
   /// 예정일 필터 (팔로업중·기존진행중). null = 전체.
@@ -183,6 +195,7 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
     final gen = ++_generation;
     setState(() {
       _loading = !silent;
+      _reloading = true;
       _error = null;
       _offset = 0;
     });
@@ -202,20 +215,33 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
         _hasMore = page.hasMore;
         _offset = page.items.length;
         _loading = false;
+        _reloading = false;
+        _searchCapHit = false;
       });
       _resolveAssigneeOnce();
+      _kickSearchLoad();
     } catch (e) {
       if (!mounted || gen != _generation) return;
-      if (silent) return;
+      if (silent) {
+        // 조용한 갱신 실패 — 기존 목록을 그대로 두고 이어 받을 위치만 되돌린다.
+        setState(() {
+          _reloading = false;
+          _offset = _items.length;
+        });
+        _kickSearchLoad();
+        return;
+      }
       setState(() {
         _error = e;
         _loading = false;
+        _reloading = false;
       });
     }
   }
 
-  Future<void> _loadMore() async {
-    if (_loadingMore || !_hasMore) return;
+  Future<_MoreResult> _loadMore() async {
+    if (_loadingMore || _reloading || !_hasMore) return _MoreResult.busy;
+    final gen = _generation;
     setState(() => _loadingMore = true);
     try {
       final page = await ref
@@ -227,16 +253,79 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
             offset: _offset,
             limit: _useAssignee ? 1000 : null,
           );
-      if (!mounted) return;
+      if (!mounted) return _MoreResult.stale;
+      // 받는 사이 새로고침이 시작됐으면 옛 위치의 페이지라 버린다.
+      if (gen != _generation) {
+        setState(() => _loadingMore = false);
+        return _MoreResult.stale;
+      }
       setState(() {
         _items = [..._items, ...page.items];
-        _hasMore = page.hasMore;
+        // 빈 페이지가 오면 더 받을 게 없다고 본다 (같은 요청 반복 방지).
+        _hasMore = page.hasMore && page.items.isNotEmpty;
         _offset += page.items.length;
         _loadingMore = false;
       });
-    } catch (_) {
-      if (!mounted) return;
+      _kickSearchLoad();
+      return _MoreResult.ok;
+    } catch (e) {
+      if (!mounted) return _MoreResult.stale;
       setState(() => _loadingMore = false);
+      if (gen != _generation) return _MoreResult.stale;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('목록을 더 불러오지 못했습니다. ${koreanErrorMessage(e)}')),
+        );
+      return _MoreResult.failed;
+    }
+  }
+
+  void _onQueryChanged(String value) {
+    setState(() {
+      _query = value;
+      _searchCapHit = false;
+    });
+    _kickSearchLoad();
+  }
+
+  void _kickSearchLoad() {
+    if (_searchingMore || _query.trim().isEmpty || !_hasMore) return;
+    unawaited(_searchLoadLoop());
+  }
+
+  /// 검색어가 있는 동안 남은 페이지를 차례로 받는다. 검색어가 바뀌면 횟수를 다시 세고,
+  /// 지워지거나 화면이 닫히면 멈춘다.
+  Future<void> _searchLoadLoop() async {
+    setState(() => _searchingMore = true);
+    var query = _query.trim();
+    var pages = 0;
+    var capHit = false;
+    try {
+      while (mounted && _hasMore) {
+        final now = _query.trim();
+        if (now.isEmpty) break;
+        if (now != query) {
+          query = now;
+          pages = 0;
+        }
+        if (pages >= _searchMaxPages) {
+          capHit = true;
+          break;
+        }
+        final result = await _loadMore();
+        // stale: 새로고침과 겹쳤다 — 끝났으면 이어 받고, 아직이면 busy 로 빠진 뒤 새로고침이 다시 시작시킨다.
+        if (result == _MoreResult.stale) continue;
+        if (result != _MoreResult.ok) break;
+        pages++;
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _searchingMore = false;
+          _searchCapHit = capHit;
+        });
+      }
     }
   }
 
@@ -369,7 +458,7 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(
               controller: _searchCtrl,
-              onChanged: (v) => setState(() => _query = v),
+              onChanged: _onQueryChanged,
               decoration: InputDecoration(
                 hintText: '고객명, 전화, 문의내용',
                 prefixIcon: const Icon(Icons.search_rounded),
@@ -378,7 +467,7 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
                     : IconButton(
                         onPressed: () {
                           _searchCtrl.clear();
-                          setState(() => _query = '');
+                          _onQueryChanged('');
                         },
                         icon: const Icon(Icons.close_rounded),
                       ),
@@ -388,6 +477,58 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
               ),
             ),
           ),
+          if (!_loading && _error == null && _query.trim().isNotEmpty)
+            if (_searchingMore)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '더 찾는 중…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_searchCapHit && _hasMore)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '일부만 검색했습니다',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _searchCapHit = false);
+                        _kickSearchLoad();
+                      },
+                      child: const Text('계속 찾기'),
+                    ),
+                  ],
+                ),
+              ),
           if (_useAssignee && !_loading && _error == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -408,6 +549,9 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
                     message: koreanErrorMessage(_error!),
                     onRetry: _reload,
                   )
+                : _filtered.isEmpty && _searchingMore && _searched.isEmpty
+                // 뒤 페이지를 아직 찾는 중인데 '결과 없음'으로 보이지 않게.
+                ? const AppLoading(message: '더 찾는 중…')
                 : _filtered.isEmpty
                 ? AppEmpty(
                     icon: Icons.phone_disabled_outlined,
@@ -580,48 +724,60 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
         if (_showClosedFilter) ('종료', const Color(0xFF475569), _closedRows),
       ],
     ];
-    return ListView(
+    // 구역마다 SliverList 로 화면에 보이는 타일만 만든다 (전체는 1000건을 넘기도 한다).
+    return CustomScrollView(
       controller: _listController,
-      padding: const EdgeInsets.fromLTRB(0, 0, 0, 88),
-      children: [
+      slivers: [
         for (final section in sections) ...[
-          Container(
-            width: double.infinity,
-            color: section.$2.withValues(alpha: 0.12),
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            child: Text(
-              '${section.$1} ${section.$3.length}',
-              style: TextStyle(fontWeight: FontWeight.w900, color: section.$2),
+          SliverToBoxAdapter(
+            child: Container(
+              width: double.infinity,
+              color: section.$2.withValues(alpha: 0.12),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              child: Text(
+                '${section.$1} ${section.$3.length}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  color: section.$2,
+                ),
+              ),
             ),
           ),
           if (section.$3.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-              child: Text(
-                '${section.$1} 건이 없습니다.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                child: Text(
+                  '${section.$1} 건이 없습니다.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             )
           else
-            Padding(
+            SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Column(
-                children: [
-                  for (var i = 0; i < section.$3.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    _GosuCallTile(
-                      row: section.$3[i],
-                      query: _query,
-                      onTap: () => _openDetail(section.$3[i]),
-                    ),
-                  ],
-                ],
+              sliver: SliverList.separated(
+                itemCount: section.$3.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, i) => _GosuCallTile(
+                  row: section.$3[i],
+                  query: _query,
+                  onTap: () => _openDetail(section.$3[i]),
+                ),
               ),
             ),
         ],
+        if (_loadingMore)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ),
+        const SliverPadding(padding: EdgeInsets.only(bottom: 88)),
       ],
     );
   }
@@ -647,58 +803,88 @@ class _GosuCallTile extends StatelessWidget {
       kGosuStatusReceived => const Color(0xFF0369A1),
       _ => const Color(0xFFB45309),
     };
+    final canCall = normalizePhoneDigits(row.displayPhone).length >= 8;
     return Material(
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
-        onLongPress: () {
-          final phone = row.displayPhone;
-          if (phone.isNotEmpty) LauncherUtils.makePhoneCall(phone);
-        },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 이름·상태·번호 묶음 옆에 전화 버튼을 둬 타일 높이는 그대로 둔다.
               Row(
                 children: [
                   Expanded(
-                    child: SearchHighlightText(
-                      text: row.displayName,
-                      query: query,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SearchHighlightText(
+                                text: row.displayName,
+                                query: query,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                status,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: statusColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        SearchHighlightText(
+                          text: row.displayPhone.isEmpty
+                              ? '-'
+                              : row.displayPhone,
+                          query: query,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      status,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: statusColor,
+                  // 길게 누르기 대신 눈에 보이는 버튼으로 — 번호가 온전할 때만.
+                  if (canCall) ...[
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      tooltip: '전화',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
                       ),
+                      iconSize: 20,
+                      onPressed: () =>
+                          LauncherUtils.makePhoneCall(row.displayPhone),
+                      icon: const Icon(Icons.call_rounded),
                     ),
-                  ),
+                  ],
                 ],
-              ),
-              const SizedBox(height: 4),
-              SearchHighlightText(
-                text: row.displayPhone.isEmpty ? '-' : row.displayPhone,
-                query: query,
-                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 4),
               Wrap(
@@ -779,53 +965,70 @@ class GosuFollowDueLine extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    due == GosuFollowDue.none
-                        ? Icons.event_busy_rounded
-                        : Icons.event_rounded,
-                    size: 13,
-                    color: color,
+        // 좁은 화면·큰 글씨에서 배지가 줄 밖으로 넘치지 않게 폭을 제한하고 말줄임한다.
+        LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth.isFinite
+                      ? constraints.maxWidth * 0.7
+                      : double.infinity,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    gosuFollowDueLabel(row, today),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      color: color,
-                    ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                [
-                  if (due != GosuFollowDue.none) formatYmdFlowLabelKo(ymd),
-                  gosuStageLabel(row.callStage),
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurfaceVariant,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        due == GosuFollowDue.none
+                            ? Icons.event_busy_rounded
+                            : Icons.event_rounded,
+                        size: 13,
+                        color: color,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          gosuFollowDueLabel(row, today),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  [
+                    if (due != GosuFollowDue.none) formatYmdFlowLabelKo(ymd),
+                    gosuStageLabel(row.callStage),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         if (showLast && last.isNotEmpty) ...[
           const SizedBox(height: 4),

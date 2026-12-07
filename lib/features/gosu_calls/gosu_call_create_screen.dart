@@ -71,6 +71,8 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
   String? _lookedUpDigits;
   List<String> _assignees = [];
   String _assignedTo = '';
+  bool _assigneesLoading = true;
+  bool _assigneesFailed = false;
 
   @override
   void initState() {
@@ -84,17 +86,41 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
     });
   }
 
-  List<String> get _assigneeChoices => gosuAssigneeChoices(
-    departmentNames: _assignees,
-    assignedTo: _assignedTo,
-  );
+  /// 부서 담당자 + 로그인한 본인(부서 목록에 없거나 목록 조회가 실패해도 본인은 고를 수 있게).
+  List<String> get _assigneeChoices {
+    final me = (ref.read(authControllerProvider)?.name ?? '').trim();
+    return gosuAssigneeChoices(
+      departmentNames: [..._assignees, if (me.isNotEmpty) me],
+      assignedTo: _assignedTo,
+    );
+  }
 
   Future<void> _loadAssignees() async {
-    final names = await ref
-        .read(gosuSalesCallsRepositoryProvider)
-        .fetchAssignees();
-    if (!mounted) return;
-    setState(() => _assignees = names);
+    setState(() {
+      _assigneesLoading = true;
+      _assigneesFailed = false;
+    });
+    try {
+      final names = await ref
+          .read(gosuSalesCallsRepositoryProvider)
+          .fetchAssignees();
+      if (!mounted) return;
+      final me = (ref.read(authControllerProvider)?.name ?? '').trim();
+      setState(() {
+        _assignees = names;
+        _assigneesLoading = false;
+        // 본인이 고수 담당자면 미리 골라 둔다 (이미 고른 게 있으면 그대로).
+        if (_assignedTo.trim().isEmpty && me.isNotEmpty && names.contains(me)) {
+          _assignedTo = me;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _assigneesLoading = false;
+        _assigneesFailed = true;
+      });
+    }
   }
 
   @override
@@ -296,10 +322,7 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
       });
       final url = await ref
           .read(b2UploadRepositoryProvider)
-          .uploadGosuCallFile(
-            filePath: path,
-            customerPhone: _phoneCtrl.text,
-          );
+          .uploadGosuCallFile(filePath: path, customerPhone: _phoneCtrl.text);
       if (!mounted) return;
       setState(() {
         _uploadedImageUrls.add(url);
@@ -370,6 +393,7 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
       );
       paths = [edited?.path ?? paths.first];
     }
+    if (!mounted) return;
     setState(() {
       _uploadBusy = true;
       _uploadTotal = paths.length;
@@ -411,6 +435,8 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
   }
 
   Future<void> _submit(MasterDataBundle master) async {
+    // 첨부가 올라가는 중에 등록하면 그 파일이 빠진 채 저장된다.
+    if (_submitting || _uploadBusy) return;
     if (!(_formKey.currentState?.validate() ?? false)) {
       ScaffoldMessenger.of(
         context,
@@ -631,8 +657,13 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
                   icon: const Icon(Icons.content_paste_rounded),
                 ),
               ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? '연락처를 입력해주세요' : null,
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return '연락처를 입력해주세요';
+                if (normalizePhoneDigits(v).length < 8) {
+                  return '연락처를 숫자 8자리 이상 입력해주세요';
+                }
+                return null;
+              },
             ),
             if (_phoneLookupBusy)
               const Padding(
@@ -677,7 +708,28 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 8),
-            if (_assigneeChoices.isEmpty)
+            if (_assigneesFailed)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '담당자 목록을 불러오지 못했습니다',
+                      style: TextStyle(color: scheme.error),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _loadAssignees,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('다시 시도'),
+                  ),
+                ],
+              ),
+            if (_assigneesLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            else if (_assigneeChoices.isEmpty)
               Text(
                 '자동문의고수 부서 담당자가 없습니다',
                 style: TextStyle(color: scheme.onSurfaceVariant),
@@ -752,12 +804,20 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
               ),
             const SizedBox(height: 20),
             FilledButton(
-              onPressed: _submitting ? null : () => _submit(master),
+              onPressed: _submitting || _uploadBusy
+                  ? null
+                  : () => _submit(master),
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
                 minimumSize: const Size.fromHeight(AppTokens.primaryCtaHeight),
               ),
-              child: Text(_submitting ? '저장 중…' : '접수 등록'),
+              child: Text(
+                _submitting
+                    ? '저장 중…'
+                    : _uploadBusy
+                    ? '첨부 전송 중…'
+                    : '접수 등록',
+              ),
             ),
           ],
         ),

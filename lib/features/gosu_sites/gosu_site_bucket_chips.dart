@@ -92,7 +92,8 @@ class GosuBucketHeader extends StatelessWidget {
   static String hintOf(GosuSiteBucket b) => switch (b) {
     GosuSiteBucket.receiving => '통화로 방문일을 잡아야 하는 건',
     GosuSiteBucket.accepted => '방문일 입력 이후 진행 중',
-    GosuSiteBucket.canceled => '취소·종료',
+    // 묶음 이름이 이미 '취소·종료' — 같은 말을 또 붙이지 않는다.
+    GosuSiteBucket.canceled => '',
   };
 
   @override

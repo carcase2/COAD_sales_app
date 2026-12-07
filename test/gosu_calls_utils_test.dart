@@ -224,4 +224,34 @@ void main() {
     expect(canAccessGosuCalls(_user(groupName: '자동문의고수')), isTrue);
     expect(canAccessGosuCalls(_user(permissions: ['mail'])), isFalse);
   });
+
+  test('팔로업 검증: 진행중이면 지난 예정일은 막고, 종료면 날짜를 보지 않는다', () {
+    expect(
+      validateGosuFollowUpForm(
+        consultationContent: '통화함',
+        nextScheduledDate: '2026-12-01',
+        followResult: kGosuProgressOpen,
+        todayYmd: '2026-12-07',
+      ),
+      isNotNull,
+    );
+    expect(
+      validateGosuFollowUpForm(
+        consultationContent: '통화함',
+        nextScheduledDate: '2026-12-07',
+        followResult: kGosuProgressOpen,
+        todayYmd: '2026-12-07',
+      ),
+      isNull,
+    );
+    expect(
+      validateGosuFollowUpForm(
+        consultationContent: '통화함',
+        nextScheduledDate: '2026-12-01',
+        followResult: kGosuProgressClosed,
+        todayYmd: '2026-12-07',
+      ),
+      isNull,
+    );
+  });
 }

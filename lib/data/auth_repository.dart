@@ -164,6 +164,10 @@ class AuthRepository {
   Future<void> logout() async {
     _user = null;
     _deps.transport.cookieHeader = null;
+    // 이전 사용자의 홈페이지 문의 일정 알림(고객명·연락처 포함)이 로그아웃 뒤에도 울리지 않게.
+    try {
+      await NotificationService.cancelGosuSiteReminders();
+    } catch (_) {}
     await MesRepository(_deps).logout();
     await _deps.secure.delete(key: StorageKeys.userJson);
     await _deps.secure.delete(key: StorageKeys.sessionCookies);

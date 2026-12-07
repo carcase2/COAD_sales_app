@@ -102,14 +102,18 @@ List<GosuSiteEvent> buildGosuSiteEvents({
 }
 
 /// [fromYmd, toYmdInclusive] 홈페이지 문의 일정. 한 종류가 실패해도 나머지는 보이게 각각 빈 목록으로 받는다.
+/// 빠진 종류가 있으면 [onPartialFailure] 로 알린다 (화면에서 '일부 못 불러옴' 안내용).
 Future<List<GosuSiteEvent>> loadGosuSiteEvents(
   GosuSitesRepository repo,
   String fromYmd,
-  String toYmdInclusive,
-) async {
+  String toYmdInclusive, {
+  void Function()? onPartialFailure,
+}) async {
+  var failed = false;
   Future<List<GosuSite>> safe(Future<List<GosuSite>> f) =>
       f.catchError((Object e) {
         debugPrint('홈페이지 문의 일정 일부 불러오기 실패 $e');
+        failed = true;
         return <GosuSite>[];
       });
   final from = fromYmd;
@@ -122,6 +126,7 @@ Future<List<GosuSiteEvent>> loadGosuSiteEvents(
     safe(repo.fetchYmdBetween('last_tentative_install_at', from, to)),
     safe(repo.fetchYmdBetween('last_next_action_at', from, to)),
   ]);
+  if (failed) onPartialFailure?.call();
   return buildGosuSiteEvents(
     visits: r[0],
     receiving: r[1],
