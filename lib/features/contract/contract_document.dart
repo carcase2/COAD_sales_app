@@ -188,7 +188,9 @@ class ContractPaperData {
     final int? prog = company
         ? (r.progressRate ?? (adv != null ? 100 - adv : null))
         : 100 - (adv ?? 0);
-    final double? advAmt = sale == null || adv == null ? null : sale * adv / 100;
+    final double? advAmt = sale == null || adv == null
+        ? null
+        : sale * adv / 100;
     final double? progAmt = sale == null || prog == null
         ? null
         : (company ? sale * prog / 100 : sale - (advAmt ?? 0));

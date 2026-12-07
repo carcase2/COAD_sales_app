@@ -221,153 +221,175 @@ class ContractRequestPageState extends ConsumerState<ContractRequestPage> {
           }
         }
 
+        final canEdit = open && (mine || canHandle);
+        final canReopen =
+            (r.status == '완료' && canHandle) ||
+            (r.status == '취소' && (mine || canHandle));
         return DraggableScrollableSheet(
           expand: false,
-          initialChildSize: 0.75,
+          initialChildSize: 0.8,
           maxChildSize: 0.95,
-          builder: (_, sc) => ListView(
-            controller: sc,
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          builder: (_, sc) => Column(
             children: [
-              Row(
-                children: [
-                  _StatusChip(status: r.status),
-                  const SizedBox(width: 8),
-                  Text(r.requestNo, style: Theme.of(ctx).textTheme.labelLarge),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: '글 복사',
-                    icon: const Icon(Icons.copy_rounded),
-                    onPressed: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: contractRequestText(r)),
-                      );
-                      _snack('요청 내용을 복사했습니다.');
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                r.siteName,
-                style: Theme.of(
-                  ctx,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 12),
-              _kv(
-                '발주자',
-                [
-                  '${r.clientName}${r.clientType == '개인' ? ' (개인)' : ''}',
-                  if (r.clientType != '개인' && r.clientBizNo.isNotEmpty)
-                    r.clientBizNo,
-                  if (r.clientType != '개인' && r.clientRep.isNotEmpty)
-                    '대표 ${r.clientRep}',
-                  if (r.clientType == '개인' && r.clientPhone.isNotEmpty)
-                    r.clientPhone,
-                ].where((e) => e.trim().isNotEmpty).join(' · '),
-              ),
-              if (r.clientAddress.isNotEmpty) _kv('발주자 주소', r.clientAddress),
-              _kv(
-                '수급인',
-                contractContractors
-                        .where((c) => c.value == r.contractor)
-                        .firstOrNull
-                        ?.label ??
-                    r.contractor,
-              ),
-              _kv('공사장소', r.siteAddress.isEmpty ? '주소 미입력' : r.siteAddress),
-              _kv('품목/수량', r.items),
-              _kv('공사기간', contractPeriodText(r)),
-              _kv(
-                '계약금액',
-                r.supplyAmount == null
-                    ? ''
-                    : '공급가 ${formatWon(r.supplyAmount)}',
-              ),
-              _kv('선급금', _rateText(r.advanceRate, dotDate(r.advancePayWhen))),
-              _kv('기성금', _rateText(r.progressRate, r.progressPayWhen)),
-              _kv('선급금 증권', r.advanceBond ? '필요' : '없음'),
-              _kv(
-                '계약이행보증금',
-                r.performanceBond
-                    ? '필요${r.performanceBondRate != null ? ' ${r.performanceBondRate}%' : ''}'
-                    : '없음',
-              ),
-              _kv(
-                '하자보증금',
-                r.defectBond
-                    ? '필요${r.defectBondRate != null ? ' ${r.defectBondRate}%' : ''}'
-                    : '없음',
-              ),
-              _kv('무상보증기간', r.warranty),
-              _kv(
-                '보내는 방법',
-                r.sendMethod == '메일' && r.mailTo.isNotEmpty
-                    ? '메일 (${r.mailTo})'
-                    : r.sendMethod,
-              ),
-              _kv('통장사본', r.withBankbook ? '함께 보내기' : '안 보냄'),
-              _kv(
-                '요청자',
-                '${r.requesterName}${r.createdAt != null ? ' · ${_dt(r.createdAt!)}' : ''}',
-              ),
-              if (r.note.isNotEmpty) _kv('메모', r.note),
-              for (final k in contractAttachmentKinds)
-                _files(k.label, [
-                  for (final f in r.files)
-                    if (f.kind == k.kind) f,
-                ], r),
-              if (r.status == '완료')
-                _kv(
-                  '처리',
-                  [
-                    r.handledBy,
-                    if (r.handledAt != null) _dt(r.handledAt!),
-                    r.handledNote,
-                  ].where((s) => s.isNotEmpty).join(' · '),
-                ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => run('preview'),
-                    icon: const Icon(Icons.picture_as_pdf_rounded),
-                    label: const Text('계약서 미리보기·PDF'),
-                  ),
-                  if (open && canHandle)
-                    FilledButton.icon(
-                      onPressed: () => run('complete'),
-                      icon: const Icon(Icons.task_alt_rounded),
-                      label: Text(
-                        r.sendMethod == '메일' ? '메일 발송 완료' : '직접발송 완료',
+              Expanded(
+                child: ListView(
+                  controller: sc,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  children: [
+                    Row(
+                      children: [
+                        _StatusChip(status: r.status),
+                        const SizedBox(width: 8),
+                        Text(
+                          r.requestNo,
+                          style: Theme.of(ctx).textTheme.labelLarge,
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: '글 복사',
+                          icon: const Icon(Icons.copy_rounded),
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: contractRequestText(r)),
+                            );
+                            _snack('요청 내용을 복사했습니다.');
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      r.siteName,
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                  OutlinedButton.icon(
-                    onPressed: () => run('document'),
-                    icon: const Icon(Icons.table_view_rounded),
-                    label: const Text('계약서 엑셀'),
+                    const SizedBox(height: 12),
+                    _kv(
+                      '발주자',
+                      [
+                        '${r.clientName}${r.clientType == '개인' ? ' (개인)' : ''}',
+                        if (r.clientType != '개인' && r.clientBizNo.isNotEmpty)
+                          r.clientBizNo,
+                        if (r.clientType != '개인' && r.clientRep.isNotEmpty)
+                          '대표 ${r.clientRep}',
+                        if (r.clientType == '개인' && r.clientPhone.isNotEmpty)
+                          r.clientPhone,
+                      ].where((e) => e.trim().isNotEmpty).join(' · '),
+                    ),
+                    if (r.clientAddress.isNotEmpty)
+                      _kv('발주자 주소', r.clientAddress),
+                    _kv(
+                      '수급인',
+                      contractContractors
+                              .where((c) => c.value == r.contractor)
+                              .firstOrNull
+                              ?.label ??
+                          r.contractor,
+                    ),
+                    _kv(
+                      '공사장소',
+                      r.siteAddress.isEmpty ? '주소 미입력' : r.siteAddress,
+                    ),
+                    _kv('품목/수량', r.items),
+                    _kv('공사기간', contractPeriodText(r)),
+                    _kv(
+                      '계약금액',
+                      r.supplyAmount == null
+                          ? ''
+                          : '공급가 ${formatWon(r.supplyAmount)}',
+                    ),
+                    _kv(
+                      '선급금',
+                      _rateText(r.advanceRate, dotDate(r.advancePayWhen)),
+                    ),
+                    _kv('기성금', _rateText(r.progressRate, r.progressPayWhen)),
+                    _kv('선급금 증권', r.advanceBond ? '필요' : '없음'),
+                    _kv(
+                      '계약이행보증금',
+                      r.performanceBond
+                          ? '필요${r.performanceBondRate != null ? ' ${r.performanceBondRate}%' : ''}'
+                          : '없음',
+                    ),
+                    _kv(
+                      '하자보증금',
+                      r.defectBond
+                          ? '필요${r.defectBondRate != null ? ' ${r.defectBondRate}%' : ''}'
+                          : '없음',
+                    ),
+                    _kv('무상보증기간', r.warranty),
+                    _kv(
+                      '보내는 방법',
+                      r.sendMethod == '메일' && r.mailTo.isNotEmpty
+                          ? '메일 (${r.mailTo})'
+                          : r.sendMethod,
+                    ),
+                    _kv('통장사본', r.withBankbook ? '함께 보내기' : '안 보냄'),
+                    _kv(
+                      '요청자',
+                      '${r.requesterName}${r.createdAt != null ? ' · ${_dt(r.createdAt!)}' : ''}',
+                    ),
+                    if (r.note.isNotEmpty) _kv('메모', r.note),
+                    for (final k in contractAttachmentKinds)
+                      _files(k.label, [
+                        for (final f in r.files)
+                          if (f.kind == k.kind) f,
+                      ], r),
+                    if (r.status == '완료')
+                      _kv(
+                        '처리',
+                        [
+                          r.handledBy,
+                          if (r.handledAt != null) _dt(r.handledAt!),
+                          r.handledNote,
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                      ),
+                    const SizedBox(height: 8),
+                    _ContractHistorySection(
+                      load: () => ref
+                          .read(contractRequestRepositoryProvider)
+                          .history(_userId, r.id),
+                      dt: _dt,
+                    ),
+                  ],
+                ),
+              ),
+              _DetailActions(
+                primary: open && canHandle
+                    ? (
+                        icon: Icons.task_alt_rounded,
+                        label: r.sendMethod == '메일' ? '메일 발송 완료' : '직접발송 완료',
+                        onTap: () => run('complete'),
+                      )
+                    : null,
+                actions: [
+                  (
+                    icon: Icons.picture_as_pdf_rounded,
+                    label: '미리보기·PDF',
+                    onTap: () => run('preview'),
                   ),
-                  if (open && (mine || canHandle))
-                    OutlinedButton.icon(
-                      onPressed: () => run('edit'),
-                      icon: const Icon(Icons.edit_rounded),
-                      label: const Text('고치기'),
+                  (
+                    icon: Icons.table_view_rounded,
+                    label: '계약서 엑셀',
+                    onTap: () => run('document'),
+                  ),
+                  if (canEdit)
+                    (
+                      icon: Icons.edit_rounded,
+                      label: '고치기',
+                      onTap: () => run('edit'),
                     ),
-                  if (open && (mine || canHandle))
-                    OutlinedButton.icon(
-                      onPressed: () => run('cancel'),
-                      icon: const Icon(Icons.close_rounded),
-                      label: const Text('요청 취소'),
+                  if (canEdit)
+                    (
+                      icon: Icons.close_rounded,
+                      label: '요청 취소',
+                      onTap: () => run('cancel'),
                     ),
-                  if ((r.status == '완료' && canHandle) ||
-                      (r.status == '취소' && (mine || canHandle)))
-                    OutlinedButton.icon(
-                      onPressed: () => run('reopen'),
-                      icon: const Icon(Icons.undo_rounded),
-                      label: const Text('요청으로 되돌리기'),
+                  if (canReopen)
+                    (
+                      icon: Icons.undo_rounded,
+                      label: '요청으로 되돌리기',
+                      onTap: () => run('reopen'),
                     ),
                 ],
               ),
@@ -1895,6 +1917,197 @@ class _ProductPickerState extends State<_ProductPicker> {
           ),
         ],
       ),
+    );
+  }
+}
+
+typedef _DetailAction = ({IconData icon, String label, VoidCallback onTap});
+
+/// 요청 상세 아래에 고정되는 버튼: 주 버튼 한 줄 + 나머지는 두 개씩 같은 폭으로
+class _DetailActions extends StatelessWidget {
+  const _DetailActions({required this.primary, required this.actions});
+
+  final _DetailAction? primary;
+  final List<_DetailAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const h = Size.fromHeight(46);
+    Widget secondary(_DetailAction a) {
+      final danger = a.label == '요청 취소';
+      return OutlinedButton.icon(
+        onPressed: a.onTap,
+        style: OutlinedButton.styleFrom(
+          minimumSize: h,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          foregroundColor: danger ? scheme.error : null,
+          side: danger
+              ? BorderSide(color: scheme.error.withValues(alpha: 0.5))
+              : null,
+        ),
+        icon: Icon(a.icon, size: 18),
+        label: Text(a.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+    }
+
+    return Material(
+      color: scheme.surfaceContainerLow,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: scheme.outlineVariant)),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (primary != null) ...[
+                FilledButton.icon(
+                  onPressed: primary!.onTap,
+                  style: FilledButton.styleFrom(minimumSize: h),
+                  icon: Icon(primary!.icon),
+                  label: Text(primary!.label),
+                ),
+                const SizedBox(height: 8),
+              ],
+              for (var i = 0; i < actions.length; i += 2) ...[
+                if (i > 0) const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: secondary(actions[i])),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: i + 1 < actions.length
+                          ? secondary(actions[i + 1])
+                          : const SizedBox(),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 요청 상세의 수정 이력 (누가·언제·무엇을 바꿨는지)
+class _ContractHistorySection extends StatefulWidget {
+  const _ContractHistorySection({required this.load, required this.dt});
+
+  final Future<List<ContractHistoryEntry>> Function() load;
+  final String Function(DateTime) dt;
+
+  @override
+  State<_ContractHistorySection> createState() =>
+      _ContractHistorySectionState();
+}
+
+class _ContractHistorySectionState extends State<_ContractHistorySection> {
+  late final Future<List<ContractHistoryEntry>> _future = widget.load();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 24),
+        Text(
+          '수정 이력',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<ContractHistoryEntry>>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(),
+              );
+            }
+            if (snap.hasError) {
+              return Text(
+                '이력을 불러오지 못했습니다. (인트라넷에 이력 기능이 배포된 뒤부터 보입니다)',
+                style: TextStyle(color: muted, fontSize: 13),
+              );
+            }
+            final list = snap.data ?? const [];
+            if (list.isEmpty) {
+              return Text(
+                '남은 이력이 없습니다. (이력 기능 이전에 만든 요청)',
+                style: TextStyle(color: muted, fontSize: 13),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final e in list)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: e.actionLabel,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              TextSpan(
+                                text: [
+                                  if (e.actorName.isNotEmpty) e.actorName,
+                                  if (e.createdAt != null)
+                                    widget.dt(e.createdAt!),
+                                ].map((s) => '  ·  $s').join(),
+                                style: TextStyle(color: muted),
+                              ),
+                            ],
+                          ),
+                          style: const TextStyle(fontSize: 13.5),
+                        ),
+                        for (final c in e.changes)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10, top: 3),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '${c.label}  ',
+                                    style: TextStyle(color: muted),
+                                  ),
+                                  TextSpan(text: contractChangeText(c)),
+                                ],
+                              ),
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        if (e.note.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10, top: 3),
+                            child: Text(
+                              e.note,
+                              style: TextStyle(fontSize: 13, color: muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }

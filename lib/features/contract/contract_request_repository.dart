@@ -197,6 +197,19 @@ class ContractRequestRepository {
     }
   }
 
+  /// 요청 하나의 수정 이력 (최근 것부터)
+  Future<List<ContractHistoryEntry>> history(String userId, String id) async {
+    final res = await http
+        .get(_uri('/history', {'id': id}), headers: _auth(userId))
+        .timeout(const Duration(seconds: 30));
+    final j = _decode(res) as Map;
+    return [
+      for (final e in (j['history'] as List? ?? const []))
+        if (e is Map)
+          ContractHistoryEntry.fromJson(Map<String, dynamic>.from(e)),
+    ];
+  }
+
   /// 계약서 뒤쪽 일반조건 최신 판 (엑셀 계약서와 같은 판). 못 읽으면 빈 목록.
   Future<ContractTerms> terms(String userId) async {
     try {
