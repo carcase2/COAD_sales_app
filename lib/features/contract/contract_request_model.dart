@@ -282,14 +282,34 @@ class ContractRequest extends ContractFields {
     if (filter != '전체' && status != filter) return false;
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return [
+    final hay = [
       siteName,
       siteAddress,
+      clientName,
+      clientBizNo,
+      clientRep,
+      clientPhone,
+      clientAddress,
+      contractContractors
+              .where((c) => c.value == contractor)
+              .firstOrNull
+              ?.label ??
+          contractor,
       items,
+      mailTo,
       requesterName,
       requestNo,
       note,
-    ].join(' ').toLowerCase().contains(q);
+      handledNote,
+    ].join(' ').toLowerCase();
+    if (hay.contains(q)) return true;
+    // 사업자번호·전화번호는 '-' 없이 숫자만 넣어도 찾는다
+    final digits = q.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 4) return false;
+    return [
+      clientBizNo,
+      clientPhone,
+    ].any((s) => s.replaceAll(RegExp(r'\D'), '').contains(digits));
   }
 }
 
@@ -736,4 +756,64 @@ void setContractField(ContractFields f, String key, String v) {
     case 'mail_to':
       f.mailTo = v;
   }
+}
+
+/* ---------- 수정 이력 (COAD_home contract_request_history) ---------- */
+
+const contractHistoryActionLabels = {
+  'create': '접수',
+  'update': '고침',
+  'files': '첨부 변경',
+  'complete': '완료',
+  'cancel': '취소',
+  'reopen': '요청으로 되돌림',
+};
+
+typedef ContractHistoryChange = ({
+  String field,
+  String label,
+  String before,
+  String after,
+});
+
+class ContractHistoryEntry {
+  const ContractHistoryEntry({
+    required this.action,
+    required this.changes,
+    required this.note,
+    required this.actorName,
+    required this.createdAt,
+  });
+
+  final String action;
+  final List<ContractHistoryChange> changes;
+  final String note;
+  final String actorName;
+  final DateTime? createdAt;
+
+  String get actionLabel => contractHistoryActionLabels[action] ?? action;
+
+  factory ContractHistoryEntry.fromJson(Map<String, dynamic> j) =>
+      ContractHistoryEntry(
+        action: '${j['action'] ?? ''}',
+        changes: [
+          for (final c in (j['changes'] as List? ?? const []))
+            if (c is Map)
+              (
+                field: '${c['field'] ?? ''}',
+                label: '${c['label'] ?? c['field'] ?? ''}',
+                before: '${c['before'] ?? ''}',
+                after: '${c['after'] ?? ''}',
+              ),
+        ],
+        note: '${j['note'] ?? ''}',
+        actorName: '${j['actor_name'] ?? ''}',
+        createdAt: DateTime.tryParse('${j['created_at'] ?? ''}')?.toLocal(),
+      );
+}
+
+/// 이력 한 칸: '550만원 → 600만원' (빈 값은 '(없음)')
+String contractChangeText(ContractHistoryChange c) {
+  String v(String s) => s.isEmpty ? '(없음)' : s;
+  return '${v(c.before)} → ${v(c.after)}';
 }
