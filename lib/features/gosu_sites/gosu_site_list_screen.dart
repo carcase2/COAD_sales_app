@@ -46,6 +46,8 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
   bool _progressStaleOnly = false;
   bool _syncing = false;
   String _query = '';
+  // 다시 불러와도 검색어가 칸에 남게 (칸만 비고 필터는 걸려 있던 문제).
+  final _searchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -57,14 +59,19 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
   @override
   void dispose() {
     _tabs.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    // 이미 목록이 있으면 그대로 둔 채 다시 읽는다 (스크롤·검색 유지).
+    final hadRows = _rows.isNotEmpty && _error == null;
+    if (!hadRows) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     final repo = ref.read(gosuSitesRepositoryProvider);
     try {
       final results = await Future.wait([
@@ -98,6 +105,12 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
       });
     } catch (e) {
       if (!mounted) return;
+      if (hadRows) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('새로 불러오지 못했습니다. ${koreanErrorMessage(e)}')),
+        );
+        return;
+      }
       setState(() {
         _error = e;
         _loading = false;
@@ -191,6 +204,7 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
       }
       return [
         s.customerName,
+        s.area,
         s.address,
         s.productName,
         s.workerName,
@@ -269,7 +283,13 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
             Tab(text: tabLabel('오늘 접수', _rows[GosuSiteTab.today]?.length)),
             Tab(text: tabLabel('접수중', _rows[GosuSiteTab.receiving]?.length)),
             Tab(text: tabLabel('진행', _rows[GosuSiteTab.progress]?.length)),
-            Tab(text: tabLabel('접수취소', _loading ? null : cancelTodo)),
+            // 숫자는 목록 건수, 괄호는 사유를 아직 안 적은 건.
+            Tab(
+              text: _loading
+                  ? '접수취소'
+                  : '접수취소 ${_rows[GosuSiteTab.cancel]?.length ?? 0}'
+                        '${cancelTodo > 0 ? ' (미기록 $cancelTodo)' : ''}',
+            ),
           ],
         ),
       ),
@@ -282,6 +302,7 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                   child: TextField(
+                    controller: _searchCtrl,
                     decoration: InputDecoration(
                       isDense: true,
                       prefixIcon: const Icon(Icons.search_rounded),
@@ -364,7 +385,10 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
                       Column(
                         children: [
                           SizedBox(
-                            height: 48,
+                            // 큰 글씨에서 칩 글자가 위아래로 잘리지 않게.
+                            height: MediaQuery.textScalerOf(
+                              context,
+                            ).scale(48).clamp(48, 80),
                             child: ListView(
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -539,25 +563,34 @@ class GosuSiteCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      site.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+              // 단계 이름이 길어도 고객명이 몇 글자만 남지 않게 칩 폭을 줄 절반 남짓으로 묶는다.
+              LayoutBuilder(
+                builder: (context, box) => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        site.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
-                  ),
-                  _Chip(
-                    text:
-                        '${showSource ? '홈페이지 · ' : ''}${gosuStageLabel(site)}',
-                    color: statusColor,
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: box.maxWidth * 0.58,
+                      ),
+                      child: _Chip(
+                        text:
+                            '${showSource ? '홈페이지 · ' : ''}${gosuStageLabel(site)}',
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 2),
               // 접수 시각 · 담당을 한 줄로 (카드 높이 줄이기).
@@ -666,6 +699,8 @@ class _Chip extends StatelessWidget {
       ),
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w900,

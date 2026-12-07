@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:coad_customer_calls/core/config/env.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
@@ -190,20 +192,26 @@ class GosuSitesRepository {
   /// 마지막 성공 동기화가 [autoSyncAfter] 보다 오래됐으면 동기화. 동기화했으면 true.
   Future<bool> syncIfStale() async {
     if (!canSync) return false;
-    final last = await fetchLastSyncAt();
-    if (last != null &&
-        DateTime.now().toUtc().difference(last) < autoSyncAfter) {
+    // 자동 동기화는 조용히 도는 것이라, 오프라인 등으로 실패해도 화면을 막지 않는다.
+    try {
+      final last = await fetchLastSyncAt();
+      if (last != null &&
+          DateTime.now().toUtc().difference(last) < autoSyncAfter) {
+        return false;
+      }
+      final r = await syncNow();
+      return r.ok;
+    } catch (_) {
       return false;
     }
-    final r = await syncNow();
-    return r.ok;
   }
 
   Future<GosuSyncResult> _postSync() async {
     if (!canSync) {
       return const GosuSyncResult(
         ok: false,
-        error: 'GOSU_SYNC_TOKEN 이 설정되지 않았습니다.',
+        // 직원 화면에 뜨는 문구 — 설정 이름(GOSU_SYNC_TOKEN) 대신 할 일을 알린다.
+        error: '이 앱 버전에서는 고수 새로고침을 쓸 수 없습니다. 앱을 최신으로 업데이트하거나 관리자에게 알려 주세요.',
       );
     }
     try {
@@ -227,8 +235,8 @@ class GosuSitesRepository {
       return GosuSyncResult(
         ok: false,
         error: res.statusCode == 401
-            ? '동기화 권한이 없습니다 (GOSU_SYNC_TOKEN 확인).'
-            : '고수 동기화 실패 (${res.statusCode}) ${body['error'] ?? ''}'.trim(),
+            ? '고수 새로고침 권한이 없습니다. 관리자에게 알려 주세요. (401)'
+            : '고수에서 가져오지 못했습니다. 잠시 후 다시 시도해 주세요. (${res.statusCode})',
       );
     } on TimeoutException {
       return const GosuSyncResult(
@@ -236,7 +244,12 @@ class GosuSitesRepository {
         error: '고수 동기화가 오래 걸려 중단했습니다. 잠시 후 다시 시도해 주세요.',
       );
     } catch (e) {
-      return GosuSyncResult(ok: false, error: '고수 동기화에 실패했습니다: $e');
+      // 영어 예외 원문은 로그로만 — 대부분 네트워크 끊김이다.
+      debugPrint('gosu sync 실패: $e');
+      return const GosuSyncResult(
+        ok: false,
+        error: '고수에서 가져오지 못했습니다. 네트워크를 확인하고 다시 시도해 주세요.',
+      );
     }
   }
 

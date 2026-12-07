@@ -59,24 +59,27 @@ class GosuHomePanel extends ConsumerWidget {
       periodKey ?? (period: HubPeriod.day, anchorYmd: todayYmdSeoul());
 
   Future<void> _openList(
-    BuildContext context, {
+    BuildContext context,
+    WidgetRef ref, {
     required GosuListMode mode,
     required String title,
     String? fromYmd,
     String? toYmdInclusive,
     GosuAssigneeStart assigneeStart = GosuAssigneeStart.all,
   }) {
-    return Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GosuCallListScreen(
-          mode: mode,
-          title: title,
-          fromYmd: fromYmd,
-          toYmdInclusive: toYmdInclusive,
-          assigneeStart: assigneeStart,
-        ),
-      ),
-    );
+    return Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => GosuCallListScreen(
+              mode: mode,
+              title: title,
+              fromYmd: fromYmd,
+              toYmdInclusive: toYmdInclusive,
+              assigneeStart: assigneeStart,
+            ),
+          ),
+        )
+        .then((_) => invalidateGosuHome(ref));
   }
 
   /// 전화 접수 + 홈페이지 문의를 한 목록으로 (출처·상태·세부 필터).
@@ -100,13 +103,7 @@ class GosuHomePanel extends ConsumerWidget {
             ),
           ),
         )
-        .then((_) {
-          ref.invalidate(gosuSiteReceivedCountProvider);
-          ref.invalidate(gosuSiteUpdatedCountProvider);
-          ref.invalidate(gosuSiteOpenCountProvider);
-          ref.invalidate(gosuSiteEventsProvider);
-          ref.invalidate(gosuHomeCountsProvider);
-        });
+        .then((_) => invalidateGosuHome(ref));
   }
 
   @override
@@ -251,32 +248,42 @@ class GosuHomePanel extends ConsumerWidget {
         ],
         const SizedBox(height: 12),
         SupportSectionCard(
-          title: '전체',
+          title: '전화 접수 전체',
           subtitle:
               '팔로업중 ${counts.awaitingFollowUp} · 종료 ${counts.closedCount}',
           icon: Icons.list_alt_rounded,
           badge: '${counts.allCount}',
-          onTap: () => _openList(context, mode: GosuListMode.all, title: '전체'),
+          onTap: () => _openList(
+            context,
+            ref,
+            mode: GosuListMode.all,
+            title: '전화 접수 전체',
+          ),
         ),
         const SizedBox(height: 8),
         SupportSectionCard(
           title: '기존진행중',
-          subtitle: '1차 이후 미종료 ${counts.activeFollowUp}건',
+          subtitle: '전화 접수 · 1차 이후 미종료 ${counts.activeFollowUp}건',
           icon: Icons.timelapse_rounded,
           onTap: () => _openList(
             context,
+            ref,
             mode: GosuListMode.activeFollowUp,
             title: '기존진행중',
           ),
         ),
         const SizedBox(height: 8),
         SupportSectionCard(
-          title: '팔로업 달력',
-          subtitle: '예정일 ${counts.scheduled}건',
+          title: '일정 달력',
+          subtitle: '전화 팔로업 예정 ${counts.scheduled}건 · 홈페이지 문의 일정',
           icon: Icons.calendar_month_rounded,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const GosuCalendarScreen()),
-          ),
+          onTap: () => Navigator.of(context)
+              .push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const GosuCalendarScreen(),
+                ),
+              )
+              .then((_) => invalidateGosuHome(ref)),
         ),
       ],
     );
@@ -296,7 +303,7 @@ class GosuSiteHomeSection extends ConsumerWidget {
   void _push(BuildContext context, WidgetRef ref, Widget screen) {
     Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => screen))
-        .then((_) => ref.invalidate(gosuSiteCountsProvider));
+        .then((_) => invalidateGosuHome(ref));
   }
 
   @override
@@ -365,8 +372,8 @@ class GosuSiteHomeSection extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         SupportSectionCard(
-          title: '방문 달력',
-          subtitle: '고수에 입력된 방문예정일',
+          title: '홈페이지 문의 달력',
+          subtitle: '방문·실측·설치·임시시공·통화 예정',
           icon: Icons.event_note_rounded,
           onTap: () => _push(context, ref, const GosuSiteVisitCalendarScreen()),
         ),

@@ -4,6 +4,8 @@ import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
 import 'package:coad_customer_calls/core/utils/phone_validation.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_assignee_picker.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_calendar_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_follow_up_sheet.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_detail_screen.dart';
@@ -16,7 +18,22 @@ import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-final gosuTodayDeskProvider = FutureProvider<List<GosuSalesCall>>((ref) async {
+/// 자동문의고수 홈의 숫자·오늘 조치를 한꺼번에 다시 읽는다.
+/// 상세·목록에서 돌아오는 모든 길에서 부른다 (길마다 일부만 갱신하면 숫자가 서로 어긋난다).
+void invalidateGosuHome(WidgetRef ref) {
+  ref.invalidate(gosuTodayDeskProvider);
+  ref.invalidate(gosuHomeCountsProvider);
+  ref.invalidate(gosuSiteEventsProvider);
+  ref.invalidate(gosuSiteCountsProvider);
+  ref.invalidate(gosuSiteReceivedCountProvider);
+  ref.invalidate(gosuSiteUpdatedCountProvider);
+  ref.invalidate(gosuSiteOpenCountProvider);
+}
+
+// autoDispose: 홈을 떠났다 오면 다시 읽어, 자정을 넘겨도 어제 범위가 남지 않는다.
+final gosuTodayDeskProvider = FutureProvider.autoDispose<List<GosuSalesCall>>((
+  ref,
+) async {
   final today = todayYmdSeoul();
   final repo = ref.read(gosuSalesCallsRepositoryProvider);
   final scheduled = await repo.fetchScheduledForCalendar(
@@ -81,7 +98,17 @@ class GosuTodayDeskHost extends ConsumerWidget {
               canCall: looksLikePhoneQuery(entry.value.site.displayPhone),
             ),
         ];
-        final items = [
+        // 내 담당이 먼저 보이게 — 미리보기 6칸을 남의 건이 차지하지 않도록.
+        final login = ref.watch(authControllerProvider)?.name.trim() ?? '';
+        bool mine(String? assignee) =>
+            login.isNotEmpty && gosuMatchesAssignee(assignee, login);
+        final mineIds = <String>{
+          for (final e in siteById.entries)
+            if (mine(e.value.site.workerName)) e.key,
+          for (final r in rows)
+            if (mine(r.assignedTo)) r.id,
+        };
+        final ordered = [
           // 오늘 일정(방문 등)이 먼저, 지난 통화는 맨 뒤.
           ...siteItems.where((i) => !i.alert),
           for (final row in rows)
@@ -99,10 +126,17 @@ class GosuTodayDeskHost extends ConsumerWidget {
             ),
           ...siteItems.where((i) => i.alert),
         ];
+        final items = [
+          ...ordered.where((i) => mineIds.contains(i.id)),
+          ...ordered.where((i) => !mineIds.contains(i.id)),
+        ];
         return HomeTodayActionList(
           items: items,
           accent: accent,
           emptyMessage: '오늘 팔로업·일정이 없습니다',
+          // 지난 팔로업은 '금일 팔로우' 칸에 없다 — 달력(지난 팔로업 바로가기)으로 보낸다.
+          moreLabel: '달력에서 전체 보기',
+          onTapMore: () => unawaited(_openCalendar(context, ref)),
           onTapItem: (item) {
             final site = siteById[item.id];
             if (site != null) {
@@ -132,9 +166,29 @@ class GosuTodayDeskHost extends ConsumerWidget {
         padding: EdgeInsets.symmetric(vertical: 8),
         child: LinearProgressIndicator(minHeight: 2),
       ),
-      error: (_, _) => const SizedBox.shrink(),
+      error: (_, _) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: InkWell(
+          onTap: () => invalidateGosuHome(ref),
+          child: Text(
+            '오늘 조치를 불러오지 못했습니다 · 눌러서 다시 시도',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ),
+      ),
     );
   }
+}
+
+Future<void> _openCalendar(BuildContext context, WidgetRef ref) async {
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (_) => const GosuCalendarScreen()),
+  );
+  invalidateGosuHome(ref);
 }
 
 Future<void> _openSite(
@@ -147,15 +201,14 @@ Future<void> _openSite(
       builder: (_) => GosuSiteDetailScreen(initial: e.site),
     ),
   );
-  ref.invalidate(gosuSiteEventsProvider);
+  invalidateGosuHome(ref);
 }
 
 Future<void> _openDetail(BuildContext context, WidgetRef ref, String id) async {
   await Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (_) => GosuCallDetailScreen(id: id)),
   );
-  ref.invalidate(gosuTodayDeskProvider);
-  ref.invalidate(gosuHomeCountsProvider);
+  invalidateGosuHome(ref);
 }
 
 Future<void> _follow(
@@ -167,6 +220,5 @@ Future<void> _follow(
   final row = rows.where((e) => e.id == id).firstOrNull;
   if (row == null) return;
   await showGosuFollowUpSheet(context: context, ref: ref, row: row);
-  ref.invalidate(gosuTodayDeskProvider);
-  ref.invalidate(gosuHomeCountsProvider);
+  invalidateGosuHome(ref);
 }

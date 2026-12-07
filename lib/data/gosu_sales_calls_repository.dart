@@ -307,6 +307,7 @@ class GosuSalesCallsRepository {
     }
   }
 
+  /// 실패하면 예외를 던진다 — 빈 목록(담당자 없음)과 조회 실패를 화면에서 구분해야 한다.
   Future<List<String>> fetchAssignees() async {
     try {
       final groups = await _client
@@ -333,8 +334,8 @@ class GosuSalesCallsRepository {
       }
       final list = names.toList()..sort((a, b) => a.compareTo(b));
       return list;
-    } catch (_) {
-      return const [];
+    } catch (e) {
+      throw ApiException('담당자 목록을 불러오지 못했습니다. $e');
     }
   }
 
@@ -452,6 +453,41 @@ class GosuSalesCallsRepository {
     }
   }
 
+  /// 상세 '기본 정보 수정' 전용 — 이 폼이 다루는 컬럼만 보낸다.
+  /// follow_up·follow_up_content 등을 같이 보내면 그 사이 다른 사람이 남긴 종료·팔로업을 옛 값으로 되돌린다.
+  Future<GosuSalesCall> updateBasicInfo(
+    String id, {
+    required String customerName,
+    required String customerPhone,
+    required String inquiryContent,
+    required String? productCategoryName,
+    required String? inquiryMethodName,
+    required int? inquiryMethodId,
+    required String? inquiryKind,
+    required String? assignedTo,
+
+    /// 제품군을 바꿨을 때만 예전 분류 id 를 비운다 (이름과 어긋나지 않게).
+    bool productCategoryChanged = false,
+
+    /// 문의방법을 바꿨을 때만 이름·id 를 보낸다.
+    bool inquiryMethodChanged = false,
+  }) {
+    final name = customerName.trim();
+    return updateCall(id, {
+      'customer_name': name.isEmpty ? '상호없음' : name,
+      'customer_phone': customerPhone.trim(),
+      'inquiry_content': inquiryContent,
+      'product_category_name': productCategoryName,
+      if (productCategoryChanged) 'product_category_id': null,
+      if (inquiryMethodChanged) ...{
+        'inquiry_method_name': inquiryMethodName,
+        'inquiry_method_id': inquiryMethodId,
+      },
+      'inquiry_kind': inquiryKind,
+      'assigned_to': assignedTo,
+    });
+  }
+
   Future<void> deleteCall(String id) async {
     try {
       await _client
@@ -475,6 +511,7 @@ class GosuSalesCallsRepository {
       consultationContent: consultationContent,
       nextScheduledDate: nextScheduledDate ?? '',
       followResult: followResult,
+      todayYmd: todayYmdSeoul(),
     );
     if (error != null) throw ApiException(error);
 

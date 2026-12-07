@@ -143,16 +143,17 @@ class _GosuCombinedReceptionScreenState
     ..._sites.map((s) => s.workerName),
   ]);
 
-  bool _hit(List<String?> fields) {
-    final q = _query.trim();
+  /// 글자는 대소문자 없이 모든 칸에서, 숫자(3자리 이상)는 전화번호에서만 찾는다
+  /// ('101동'을 찾는데 전화번호 속 101이 걸리지 않게).
+  bool _hit(List<String?> fields, {String? phone}) {
+    final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
+    if (fields.any((f) => f != null && f.toLowerCase().contains(q))) {
+      return true;
+    }
     final digits = q.replaceAll(RegExp(r'\D'), '');
-    return fields.any((f) {
-      if (f == null || f.isEmpty) return false;
-      if (f.contains(q)) return true;
-      return digits.length >= 3 &&
-          f.replaceAll(RegExp(r'\D'), '').contains(digits);
-    });
+    return digits.length >= 3 &&
+        (phone ?? '').replaceAll(RegExp(r'\D'), '').contains(digits);
   }
 
   List<GosuSalesCall> get _phoneShown => _phone
@@ -164,7 +165,8 @@ class _GosuCombinedReceptionScreenState
               c.customerPhone,
               c.displayRegion,
               c.inquiryContent,
-            ]),
+              c.assignedTo,
+            ], phone: c.customerPhone),
       )
       .toList();
   List<GosuSite> get _sitesShown => _sites
@@ -177,7 +179,8 @@ class _GosuCombinedReceptionScreenState
               s.area,
               s.address,
               s.requestText,
-            ]),
+              s.workerName,
+            ], phone: s.customerPhone),
       )
       .toList();
 
@@ -212,7 +215,10 @@ class _GosuCombinedReceptionScreenState
         final notes = <String, List<String>>{};
         for (final e in events) {
           sites[e.site.gosuId] = e.site;
-          final day = e.ymd == today ? '오늘' : formatSeoulDate(e.ymd);
+          // 카드 한 줄에 들어가게 12/9 꼴로.
+          final day = e.ymd == today
+              ? '오늘'
+              : '${int.parse(e.ymd.substring(5, 7))}/${int.parse(e.ymd.substring(8, 10))}';
           notes
               .putIfAbsent(e.site.gosuId, () => [])
               .add('$day ${e.kind.label}${e.time == null ? '' : ' ${e.time}'}');
@@ -224,9 +230,51 @@ class _GosuCombinedReceptionScreenState
     }
   }
 
+  /// 홈 타일 숫자는 전체 담당자 기준인데 목록은 내 담당으로 열리므로,
+  /// 나머지(특히 담당 미배정)가 몇 건인지 알리고 한 번에 넘어가게 한다.
+  List<Widget> _otherAssigneeHints(ColorScheme scheme) {
+    final me = _assignee;
+    if (me == null || me == kGosuNoAssignee) return const [];
+    final counts = _assigneeCounts;
+    final total = counts[kGosuAllAssignees] ?? 0;
+    final unassigned = counts[kGosuNoAssignee] ?? 0;
+    final mine = counts[me] ?? 0;
+    if (total <= mine) return const [];
+    Widget link(String label, Color color, String? to) => InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => setState(() => _assignee = to),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+            color: color,
+            decoration: TextDecoration.underline,
+            decorationColor: color,
+          ),
+        ),
+      ),
+    );
+    return [
+      Wrap(
+        spacing: 8,
+        children: [
+          if (unassigned > 0)
+            link('담당 미배정 $unassigned건 보기', scheme.error, kGosuNoAssignee),
+          link('전체 $total건 보기', scheme.primary, null),
+        ],
+      ),
+      const SizedBox(height: 2),
+    ];
+  }
+
   Future<void> _pickAssignee({bool force = true}) async {
     final counts = _assigneeCounts;
     final login = ref.read(authControllerProvider)?.name;
+    // 건이 하나도 없으면 고를 담당자도 없다 — 빈 시트를 자동으로 띄우지 않는다.
+    if (!force && (counts[kGosuAllAssignees] ?? 0) == 0) return;
     if (!force) {
       final mine = gosuDefaultAssignee(login, counts);
       if (mine != kGosuAllAssignees) {
@@ -256,10 +304,13 @@ class _GosuCombinedReceptionScreenState
     final repo = ref.read(gosuSitesRepositoryProvider);
     if (!repo.canSync) return;
     setState(() => _syncing = true);
-    final synced = await repo.syncIfStale();
-    if (!mounted) return;
-    setState(() => _syncing = false);
-    if (synced) _load(silent: true);
+    var synced = false;
+    try {
+      synced = await repo.syncIfStale();
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+    if (mounted && synced) _load(silent: true);
   }
 
   Future<void> _syncNow() async {
@@ -309,12 +360,22 @@ class _GosuCombinedReceptionScreenState
       }
     } catch (e) {
       if (!mounted) return;
+      if (silent) {
+        // 이미 보이던 목록은 그대로 두고 알리기만 한다.
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('새로 불러오지 못했습니다. ${koreanErrorMessage(e)}')),
+        );
+        return;
+      }
       setState(() {
         _error = e;
         _loading = false;
       });
     }
   }
+
+  bool get _anyFilterOn =>
+      _source != _Source.all || _bucket != null || _siteFilterOn;
 
   /// 출처 필터만 적용한 전체 (상태 칩 건수용).
   List<_Entry> get _sourced => [
@@ -419,7 +480,8 @@ class _GosuCombinedReceptionScreenState
           : _error != null
           ? AppErrorState(message: koreanErrorMessage(_error!), onRetry: _load)
           : RefreshIndicator(
-              onRefresh: _load,
+              // 목록을 그대로 둔 채 다시 읽는다 (전체 로딩으로 바꾸면 스크롤·검색창이 초기화된다).
+              onRefresh: () => _load(silent: true),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
                 children: [
@@ -446,6 +508,7 @@ class _GosuCombinedReceptionScreenState
                       onTap: _pickAssignee,
                     ),
                     const SizedBox(height: 4),
+                    ..._otherAssigneeHints(scheme),
                   ],
                   Text(
                     '$range · 전화 ${phone.length} · 홈페이지 ${sites.length}'
@@ -464,6 +527,8 @@ class _GosuCombinedReceptionScreenState
                       child: AppEmpty(
                         message: _query.trim().isNotEmpty
                             ? '검색 결과가 없습니다.'
+                            : _anyFilterOn
+                            ? '고른 조건(출처·상태·세부)에 맞는 건이 없습니다.'
                             : _assignee == null
                             ? '${widget.kind.noun} 건이 없습니다.'
                             : '$_assignee 담당 ${widget.kind.noun} 건이 없습니다.',
@@ -550,9 +615,12 @@ class _GosuCombinedReceptionScreenState
       child: Row(
         children: [
           SizedBox(
-            width: 32,
+            // 큰 글씨에서 두 글자가 세로로 꺾이지 않게 글자 크기만큼 넓힌다.
+            width: MediaQuery.textScalerOf(context).scale(32),
             child: Text(
               label,
+              maxLines: 1,
+              softWrap: false,
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w800,
@@ -639,19 +707,22 @@ class _GosuCombinedReceptionScreenState
               }),
             ),
             for (final b in GosuSiteBucket.values)
-              _pill(
-                scheme: scheme,
-                label: _bucketLabel(b),
-                count: bucketCounts[b] ?? 0,
-                selected: _bucket == b,
-                color: gosuBucketColor(scheme, b),
-                // 상태를 바꾸면 그 상태에 없는 세부 선택은 푼다.
-                onTap: () => setState(() {
-                  _bucket = _bucket == b ? null : b;
-                  _stage = null;
-                  _call = null;
-                }),
-              ),
+              // 팔로업중 목록에는 종료 건이 없다 — 늘 0인 칩은 숨긴다.
+              if (widget.kind != GosuCombinedKind.awaiting ||
+                  b != GosuSiteBucket.canceled)
+                _pill(
+                  scheme: scheme,
+                  label: _bucketLabel(b),
+                  count: bucketCounts[b] ?? 0,
+                  selected: _bucket == b,
+                  color: gosuBucketColor(scheme, b),
+                  // 상태를 바꾸면 그 상태에 없는 세부 선택은 푼다.
+                  onTap: () => setState(() {
+                    _bucket = _bucket == b ? null : b;
+                    _stage = null;
+                    _call = null;
+                  }),
+                ),
           ]),
           if (showStages)
             _filterRow(scheme, '세부', [
@@ -733,6 +804,18 @@ class _PhoneCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final status = gosuWorkflowStatusLabel(call);
     final content = (call.inquiryContent ?? '').replaceAll(RegExp(r'\s+'), ' ');
+    // 홈페이지 카드의 일정 줄처럼, 전화 건도 다음 팔로업이 언제인지 보여 준다.
+    final dueYmd = isGosuClosed(call) ? '' : call.followCalendarDateKey;
+    final diff = dueYmd.isEmpty ? null : dayDiffFromTodayYmd(dueYmd);
+    final overdue = diff != null && diff < 0;
+    final due = diff == null
+        ? null
+        : '📅 팔로업 ${int.parse(dueYmd.substring(5, 7))}/${int.parse(dueYmd.substring(8, 10))}'
+              '${diff == 0
+                  ? ' (오늘)'
+                  : overdue
+                  ? ' (${-diff}일 지남)'
+                  : ''}';
     return Material(
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
       borderRadius: BorderRadius.circular(14),
@@ -772,6 +855,20 @@ class _PhoneCard extends StatelessWidget {
                 '접수 ${call.callDate ?? ''} ${call.callTime ?? ''} · 담당 ${call.assignedTo ?? '-'}',
                 style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
+              if (due != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    due,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: overdue ? scheme.error : scheme.primary,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 6),
               Text(
                 '${call.displayPhone.isEmpty ? '-' : call.displayPhone} · ${call.displayRegion}',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coad_customer_calls/core/constants/gosu_appsheet.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
@@ -33,6 +35,11 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
   bool _loading = true;
   bool _saving = false;
   bool _editing = false;
+  bool _deleting = false;
+
+  /// 이력까지 포함한 상세를 한 번이라도 받았는지 (목록에서 넘겨받은 행에는 이력이 없다).
+  bool _detailLoaded = false;
+  bool _assigneesFailed = false;
   Object? _error;
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneCtrl;
@@ -43,10 +50,8 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
   String _assignedTo = '';
   List<String> _assignees = [];
 
-  List<String> get _assigneeChoices => gosuAssigneeChoices(
-    departmentNames: _assignees,
-    assignedTo: _assignedTo,
-  );
+  List<String> get _assigneeChoices =>
+      gosuAssigneeChoices(departmentNames: _assignees, assignedTo: _assignedTo);
 
   @override
   void initState() {
@@ -90,17 +95,21 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
       _error = null;
     });
     try {
-      final detailed = await ref
-          .read(gosuSalesCallsRepositoryProvider)
-          .fetchById(widget.id);
-      final names = await ref
-          .read(gosuSalesCallsRepositoryProvider)
-          .fetchAssignees();
+      final repo = ref.read(gosuSalesCallsRepositoryProvider);
+      final detailed = await repo.fetchById(widget.id);
+      // 담당자 목록 실패로 상세까지 막지 않는다 — 수정 화면에서 다시 불러올 수 있다.
+      List<String>? names;
+      try {
+        names = await repo.fetchAssignees();
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _row = detailed;
-        _applyRowToEditors(detailed);
-        _assignees = names;
+        _detailLoaded = true;
+        // 이미 수정 중이면 입력하던 값을 덮어쓰지 않는다.
+        if (!_editing) _applyRowToEditors(detailed);
+        if (names != null) _assignees = names;
+        _assigneesFailed = names == null;
         _loading = false;
       });
     } catch (e) {
@@ -143,10 +152,65 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
     });
   }
 
+  /// 바뀐 내용이 있으면 물어보고 수정 모드를 닫는다.
+  Future<void> _requestCancelEdit() async {
+    if (_saving) return;
+    if (!_dirty) {
+      _cancelEdit();
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('수정 취소'),
+        content: const Text('수정한 내용을 버릴까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('계속 수정'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('버리기'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) _cancelEdit();
+  }
+
+  Future<void> _retryAssignees() async {
+    try {
+      final names = await ref
+          .read(gosuSalesCallsRepositoryProvider)
+          .fetchAssignees();
+      if (!mounted) return;
+      setState(() {
+        _assignees = names;
+        _assigneesFailed = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+    }
+  }
+
   Future<void> _saveBase() async {
     final row = _row;
+    if (_saving) return;
     if (row == null || !_dirty) {
       setState(() => _editing = false);
+      return;
+    }
+    // 예전 데이터에 번호가 비정상인 건도 다른 항목은 고칠 수 있게, 연락처를 건드렸을 때만 검사한다.
+    final phone = _phoneCtrl.text.trim();
+    if (phone != (row.customerPhone ?? '').trim() &&
+        normalizePhoneDigits(phone).length < 8) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('연락처를 숫자 8자리 이상 입력해 주세요.')));
       return;
     }
     final assigneeError = validateGosuAssignees(_assignedTo);
@@ -167,25 +231,23 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
       }
       final updated = await ref
           .read(gosuSalesCallsRepositoryProvider)
-          .updateCall(row.id, {
-            'customer_name': _nameCtrl.text.trim().isEmpty
-                ? '상호없음'
-                : _nameCtrl.text.trim(),
-            'customer_phone': _phoneCtrl.text.trim(),
-            'inquiry_content': _inquiryCtrl.text,
-            'product_category_name': _categoryName,
-            'product_category_id': null,
-            'inquiry_method_name': _methodName,
-            'inquiry_method_id': method == null
+          .updateBasicInfo(
+            row.id,
+            customerName: _nameCtrl.text,
+            customerPhone: phone,
+            inquiryContent: _inquiryCtrl.text,
+            productCategoryName: _categoryName,
+            productCategoryChanged:
+                (_categoryName ?? '') != (row.productCategoryName ?? ''),
+            inquiryMethodName: _methodName,
+            inquiryMethodId: method == null
                 ? null
                 : gosuInquiryMethodIdForStorage(method.id),
-            'inquiry_kind': normalizeGosuInquiryKind(_inquiryKind),
-            'assigned_to': formatGosuAssignees(
-              parseGosuAssignees(_assignedTo),
-            ),
-            'follow_up': row.followUp ?? kGosuProgressOpen,
-            'follow_up_content': row.followUpContent,
-          });
+            inquiryMethodChanged:
+                (_methodName ?? '') != (row.inquiryMethodName ?? ''),
+            inquiryKind: normalizeGosuInquiryKind(_inquiryKind),
+            assignedTo: formatGosuAssignees(parseGosuAssignees(_assignedTo)),
+          );
       if (!mounted) return;
       setState(() {
         _row = updated;
@@ -208,7 +270,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
 
   Future<void> _followUp() async {
     final row = _row;
-    if (row == null) return;
+    if (row == null || _deleting) return;
     final saved = await showGosuFollowUpSheet(
       context: context,
       ref: ref,
@@ -246,9 +308,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
       setState(() => _row = updated);
       invalidateHomeSalesCaches(ref.invalidate);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('예정일을 ${formatYmdFlowLabelKo(ymd)}로 바꿨습니다.'),
-        ),
+        SnackBar(content: Text('예정일을 ${formatYmdFlowLabelKo(ymd)}로 바꿨습니다.')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -262,54 +322,81 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
 
   Widget _followDueCard(ColorScheme scheme, GosuSalesCall row) {
     final hasDate = isGosuCalendarScheduled(row);
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionLabel(scheme, '다음 팔로업 예정일'),
+        GosuFollowDueLine(row: row, showLast: false),
+      ],
+    );
+    final button = TextButton.icon(
+      onPressed: _saving || _deleting ? null : _reschedule,
+      icon: const Icon(Icons.edit_calendar_rounded, size: 18),
+      label: Text(
+        hasDate ? '날짜 변경' : '날짜 지정',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    // 큰 글씨에서는 버튼이 배지 자리를 다 먹으므로 아래 줄로 내린다.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
     return Material(
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
       borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _sectionLabel(scheme, '다음 팔로업 예정일'),
-                  GosuFollowDueLine(row: row, showLast: false),
+                  info,
+                  Align(alignment: Alignment.centerRight, child: button),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: info),
+                  button,
                 ],
               ),
-            ),
-            TextButton.icon(
-              onPressed: _saving ? null : _reschedule,
-              icon: const Icon(Icons.edit_calendar_rounded, size: 18),
-              label: Text(hasDate ? '날짜 변경' : '날짜 지정'),
-            ),
-          ],
-        ),
       ),
     );
   }
 
   Future<void> _delete() async {
     final row = _row;
-    if (row == null) return;
+    if (row == null || _deleting || _saving) return;
+    final count = row.callHistory.length;
+    // 상세를 아직 못 받았으면 이력 건수를 모르므로 건수 없이 안내한다.
+    final warning = count > 0
+        ? '팔로업 이력 $count건도 함께 삭제되며 복구할 수 없습니다.'
+        : _detailLoaded
+        ? '삭제하면 복구할 수 없습니다.'
+        : '팔로업 이력도 함께 삭제되며 복구할 수 없습니다.';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('접수 삭제'),
-        content: const Text('이 자동문의고수 접수를 삭제할까요?'),
+        content: Text('이 자동문의고수 접수를 삭제할까요?\n$warning'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('취소'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('삭제'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
+    // 확인창이 떠 있는 사이 다시 눌린 경우까지 막는다.
+    if (ok != true || !mounted || _deleting) return;
+    setState(() => _deleting = true);
     try {
       await ref.read(gosuSalesCallsRepositoryProvider).deleteCall(row.id);
       invalidateHomeSalesCaches(ref.invalidate);
@@ -317,10 +404,73 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
+      setState(() => _deleting = false);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
     }
+  }
+
+  /// 하단 고정 바 — 전화 걸고 바로 팔로업을 남길 수 있게 스크롤 없이 닿는 자리에 둔다.
+  Widget _actionBar(ColorScheme scheme, Color accent, GosuSalesCall row) {
+    final phone = (row.customerPhone ?? '').trim();
+    final hasPhone = normalizePhoneDigits(phone).length >= 8;
+    final stage = gosuStageLabel(
+      getNextGosuFollowUpStage(row.callHistory.length, row.callStage),
+    );
+    // 종료 건은 팔로업을 남기면 다시 열리므로 버튼에서 미리 알린다.
+    final followLabel = isGosuClosed(row) ? '재오픈 · 팔로업 입력' : '$stage 입력';
+    const minSize = Size(0, AppTokens.primaryCtaHeight);
+    return Material(
+      color: scheme.surface,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  onPressed: hasPhone && !_deleting
+                      ? () => LauncherUtils.makePhoneCall(phone)
+                      : null,
+                  icon: const Icon(Icons.call_rounded),
+                  label: const Text(
+                    '전화',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: minSize,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: FilledButton.icon(
+                  onPressed: _deleting ? null : _followUp,
+                  icon: const Icon(Icons.phone_callback_rounded),
+                  label: Text(
+                    followLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    minimumSize: minSize,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _sectionLabel(ColorScheme scheme, String text) {
@@ -406,10 +556,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
                 '${row.callDate ?? ''} ${row.callTime ?? ''}'.trim(),
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.end,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
             ),
           ],
@@ -448,11 +595,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
           children: [
             _metaChip(scheme, '문의종류', kind),
             if (method.isNotEmpty) _metaChip(scheme, '문의방법', method),
-            _metaChip(
-              scheme,
-              '담당자',
-              assignees.isEmpty ? '-' : assignees,
-            ),
+            _metaChip(scheme, '담당자', assignees.isEmpty ? '-' : assignees),
           ],
         ),
         const SizedBox(height: 10),
@@ -491,13 +634,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: '전화',
-                  onPressed: hasPhone
-                      ? () => LauncherUtils.makePhoneCall(phone)
-                      : null,
-                  icon: const Icon(Icons.call_rounded),
-                ),
+                // 전화는 하단 고정 바에 있다.
                 IconButton(
                   tooltip: '문자',
                   onPressed: hasPhone
@@ -517,18 +654,6 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
           const SizedBox(height: 10),
           _followDueCard(scheme, row),
         ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _followUp,
-          icon: const Icon(Icons.phone_callback_rounded),
-          label: Text(
-            '${gosuStageLabel(getNextGosuFollowUpStage(row.callHistory.length, row.callStage))} 입력',
-          ),
-          style: FilledButton.styleFrom(
-            backgroundColor: accent,
-            minimumSize: const Size.fromHeight(AppTokens.primaryCtaHeight),
-          ),
-        ),
         if (row.callHistory.isNotEmpty) ...[
           const SizedBox(height: 16),
           const Text(
@@ -579,10 +704,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
             ),
             Text(
               '${h.callDate} ${h.callTime}'.trim(),
-              style: TextStyle(
-                fontSize: 12,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 6),
             Text(h.consultationContent),
@@ -665,9 +787,18 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
           style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
+        if (_assigneesFailed)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _retryAssignees,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('담당자 목록 다시 불러오기'),
+            ),
+          ),
         if (_assigneeChoices.isEmpty)
           Text(
-            '자동문의고수 부서 담당자가 없습니다',
+            _assigneesFailed ? '담당자 목록을 불러오지 못했습니다' : '자동문의고수 부서 담당자가 없습니다',
             style: TextStyle(color: scheme.onSurfaceVariant),
           )
         else
@@ -712,7 +843,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
         ),
         const SizedBox(height: 8),
         TextButton(
-          onPressed: _saving ? null : _cancelEdit,
+          onPressed: _saving ? null : _requestCancelEdit,
           child: const Text('취소'),
         ),
       ],
@@ -725,12 +856,11 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
     final accent = AppTokens.gosuAccent(scheme);
     final row = _row;
     return PopScope(
-      canPop: !_editing || !_dirty,
+      canPop: !_deleting && (!_editing || !_dirty),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_editing) {
-          _cancelEdit();
-        }
+        // 수정한 내용이 있을 때만 여기로 온다 — 말없이 버리지 않고 확인받는다.
+        if (_editing) unawaited(_requestCancelEdit());
       },
       child: Scaffold(
         appBar: AppBar(
@@ -748,13 +878,22 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
               else ...[
                 IconButton(
                   tooltip: '수정',
-                  onPressed: _enterEdit,
+                  onPressed: _deleting ? null : _enterEdit,
                   icon: const Icon(Icons.edit_outlined),
                 ),
                 IconButton(
                   tooltip: '삭제',
-                  onPressed: _delete,
-                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: _deleting ? null : _delete,
+                  icon: _deleting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.delete_outline_rounded),
                 ),
               ],
             ],
@@ -772,6 +911,9 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
             : _editing
             ? _editBody(scheme, accent, row)
             : _viewBody(scheme, accent, row),
+        bottomNavigationBar: row != null && !_loading && !_editing
+            ? _actionBar(scheme, accent, row)
+            : null,
       ),
     );
   }

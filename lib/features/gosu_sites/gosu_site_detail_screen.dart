@@ -31,6 +31,9 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
   List<GosuSiteFollowup> _followups = [];
   bool _loading = true;
   Object? _error;
+
+  /// 통화 이력을 한 번이라도 제대로 받았는지. 못 받았으면 차수(N차)를 알 수 없어 저장을 막는다.
+  bool _followupsReady = false;
   bool _changed = false;
 
   // 입력
@@ -67,6 +70,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
       setState(() {
         if (site != null) _site = site;
         _followups = followups;
+        _followupsReady = true;
         _loading = false;
       });
     } catch (e) {
@@ -156,9 +160,10 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
       initialTime: const TimeOfDay(hour: 10, minute: 0),
       helpText: '방문 시간',
     );
-    if (!mounted) return;
+    // 시간을 안 고르고 닫으면 반영하지 않는다 (00:00 방문으로 저장되던 문제).
+    if (t == null || !mounted) return;
     setState(() {
-      _visitAt = DateTime(d.year, d.month, d.day, t?.hour ?? 0, t?.minute ?? 0);
+      _visitAt = DateTime(d.year, d.month, d.day, t.hour, t.minute);
       // 방문 일시를 넣으면 방문 전날(오늘보다 앞이면 오늘)을 확인 통화 예정일로 (웹과 같음)
       if (_isCall) {
         final before = addDaysToYmd(_ymdOf(d), -1);
@@ -314,8 +319,30 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(_changed);
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final nav = Navigator.of(context);
+        // 적던 기록이 있으면 실수로 나가 날리지 않게 한 번 묻는다.
+        if (_content.text.trim().isNotEmpty && !_saving) {
+          final leave = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              content: const Text('적던 기록을 저장하지 않고 나갈까요?'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('계속 적기'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('나가기'),
+                ),
+              ],
+            ),
+          );
+          if (leave != true) return;
+        }
+        nav.pop(_changed);
       },
       child: Scaffold(
         appBar: AppBar(
@@ -359,8 +386,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
                 _handoff(context, accent),
               _info(context),
               const SizedBox(height: 16),
-              _history(context),
-              const SizedBox(height: 16),
+              // 기록란이 먼저 — 이력이 길어도 스크롤 없이 바로 적는다.
               if (_kind != null)
                 _form(context, accent)
               else
@@ -368,6 +394,8 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
                   '지금 단계(${gosuStageLabel(_site)})는 고수 사이트에서 진행합니다. 방문 결과·견적 확인·계약금 확인이 필요한 때가 되면 여기에 기록란이 나옵니다.',
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
+              const SizedBox(height: 16),
+              _history(context),
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
@@ -466,7 +494,8 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 70,
+            // 큰 글씨에서 '정밀실측' 같은 이름표가 글자 중간에 꺾이지 않게.
+            width: MediaQuery.textScalerOf(context).scale(70),
             child: Text(
               label,
               style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
@@ -647,9 +676,9 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 6),
-        if (_followups.isEmpty && !_loading)
+        if (_followups.isEmpty && _followupsReady)
           Text(
-            _isCall ? '아직 통화 기록이 없습니다. 아래에서 1차 통화를 기록하세요.' : '기록이 없습니다.',
+            _isCall ? '아직 통화 기록이 없습니다. 위에서 1차 통화를 기록하세요.' : '기록이 없습니다.',
             style: TextStyle(color: scheme.onSurfaceVariant),
           ),
         for (final f in _followups)
@@ -722,7 +751,8 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
         : _isVisitResult
         ? '메모${kGosuVisitNeedsReason.contains(_choice) ? ' (필수)' : ' (선택)'}'
         : '내용 (선택, 기타는 필수)';
-    final hint = sc?.placeholder ??
+    final hint =
+        sc?.placeholder ??
         (_isVisitResult
             ? '예: 실측 끝, 체크시트 오늘 저녁 올림 / 고객 요청으로 다음 주로 미룸 / 현장 도착했는데 고객 부재'
             : null);
@@ -793,11 +823,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
           ],
           if (_isResched) ...[
             const SizedBox(height: 4),
-            _gosuAction(
-              context,
-              '고수 작업자 화면에서 방문일을 새 날짜로 바꿔 주세요',
-              accent,
-            ),
+            _gosuAction(context, '고수 작업자 화면에서 방문일을 새 날짜로 바꿔 주세요', accent),
           ],
           if (_isVisitResult && _choice == kGosuVisitDone) ...[
             const SizedBox(height: 4),
@@ -863,12 +889,20 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: _saving ? null : _save,
+              onPressed: _saving || !_followupsReady ? null : _save,
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              child: Text(_saving ? '저장 중…' : '저장'),
+              child: Text(
+                _saving
+                    ? '저장 중…'
+                    : _followupsReady
+                    ? '저장'
+                    : _loading
+                    ? '이력 불러오는 중…'
+                    : '이력을 불러온 뒤 저장할 수 있습니다',
+              ),
             ),
           ),
         ],

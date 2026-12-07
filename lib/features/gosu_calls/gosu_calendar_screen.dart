@@ -69,12 +69,18 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
   String? _loadedTo;
   bool _loading = true;
   Object? _error;
+
+  /// 달력은 보이지만 일부를 못 불러왔을 때 위에 띄우는 안내.
+  String? _loadNotice;
   int _generation = 0;
 
   String _assignee = kGosuAllAssignees;
 
   /// 담당자 칩을 직접 고른 뒤에는 로그인 담당자로 되돌리지 않는다.
   bool _userPickedAssignee = false;
+
+  /// 기본 담당자는 첫 로드에서 한 번만 정한다 — 주·월을 넘길 때마다 필터가 바뀌지 않게.
+  bool _defaultAssigneeDecided = false;
 
   @override
   void initState() {
@@ -141,9 +147,14 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
         _loadedTo != null &&
         _loadedFrom!.compareTo(range.$1) <= 0 &&
         _loadedTo!.compareTo(range.$2) >= 0;
-    if (!force && covered) return;
+    if (!force && covered) {
+      // 이미 가진 구간으로 돌아왔다 — 아직 오고 있는 다른 구간 응답이 화면을 덮지 않게 버린다.
+      _generation++;
+      return;
+    }
 
     final gen = ++_generation;
+    var sitePartial = false;
     if (_rows.isEmpty && _loadedFrom == null) {
       setState(() {
         _loading = true;
@@ -152,7 +163,11 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     }
     try {
       final repo = ref.read(gosuSalesCallsRepositoryProvider);
-      final siteEventsFuture = _loadSiteEvents(range.$1, range.$2);
+      final siteEventsFuture = _loadSiteEvents(
+        range.$1,
+        range.$2,
+        onPartialFailure: () => sitePartial = true,
+      );
       final results = await Future.wait([
         repo.fetchScheduledForCalendar(
           fromYmd: range.$1,
@@ -170,6 +185,7 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
         _loadedTo = range.$2;
         _loading = false;
         _error = null;
+        _loadNotice = sitePartial ? '홈페이지 문의 일정 일부를 불러오지 못했습니다.' : null;
         _applyDefaultAssignee();
       });
     } catch (e) {
@@ -177,33 +193,42 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
       setState(() {
         _error = e;
         _loading = false;
+        // 이미 보이던 달력이 있으면 그대로 두고 안내만 띄운다.
+        if (_loadedFrom != null) _loadNotice = '이 기간 일정을 불러오지 못했습니다.';
       });
     }
   }
 
-  /// 홈페이지 문의 일정. 실패해도 팔로업 달력은 그대로 보이게 빈 목록.
   /// 홈페이지 문의 일정. 실패해도 팔로업 달력은 그대로 보이게 직전 목록.
-  Future<List<GosuSiteEvent>> _loadSiteEvents(String from, String to) async {
+  Future<List<GosuSiteEvent>> _loadSiteEvents(
+    String from,
+    String to, {
+    required void Function() onPartialFailure,
+  }) async {
     try {
       return await loadGosuSiteEvents(
         ref.read(gosuSitesRepositoryProvider),
         from,
         to,
+        onPartialFailure: onPartialFailure,
       );
     } catch (e) {
       debugPrint('gosu calendar: 홈페이지 문의 일정 불러오기 실패 $e');
+      onPartialFailure();
       return _siteEvents;
     }
   }
 
   Future<void> _refresh() async {
     await _load(force: true);
+    if (!mounted) return;
     ref.invalidate(gosuHomeCountsProvider);
   }
 
   /// 로그인한 사람 이름으로 된 예정 건이 있으면 그 사람부터 보여준다.
   void _applyDefaultAssignee() {
-    if (_userPickedAssignee) return;
+    if (_userPickedAssignee || _defaultAssigneeDecided) return;
+    _defaultAssigneeDecided = true;
     final login = ref.read(authControllerProvider)?.name;
     _assignee = gosuDefaultAssignee(login, _assigneeCounts);
   }
@@ -235,17 +260,43 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
       )
       .toList();
 
+  /// 하루 일정 수 — 전화 팔로업 + 홈페이지 문의.
+  int _dayTotal(String ymd) => _forDay(ymd).length + _sitesForDay(ymd).length;
+
   // ---- 이동 ----
 
   void _setFormat(CalendarFormat format) {
     HapticFeedback.selectionClick();
     final today = _parse(todayYmdSeoul());
+    final controller = _weekPageController;
+    final stayWeek =
+        format == CalendarFormat.week &&
+        _format == CalendarFormat.week &&
+        controller != null &&
+        controller.hasClients;
+    // 같은 형식 = '이번주/이번달' → 오늘로. 주간↔월간 전환은 보던 날짜를 그대로 둔다.
+    // 고른 날짜가 보던 주·달 안에 있으면 그 날짜, 아니면 보던 주·달의 기준일.
+    var anchor = today;
+    if (format != _format) {
+      final selectedVisible = _format == CalendarFormat.week
+          ? seoulWeekRangeContaining(_ymd(_selected)).$1 ==
+                seoulWeekRangeContaining(_focusedYmd).$1
+          : _selected.year == _focused.year &&
+                _selected.month == _focused.month;
+      anchor = selectedVisible ? _selected : _focused;
+    }
     setState(() {
       _format = format;
-      _focused = today;
-      _selected = today;
+      _focused = anchor;
+      _selected = anchor;
     });
-    if (format == CalendarFormat.week) {
+    if (stayWeek) {
+      // '이번주': 붙어 있는 PageView 는 컨트롤러를 갈아 끼워도 페이지가 안 바뀐다 — 직접 옮긴다.
+      _weekPageIndex = _weekPageIndexFromMonday(
+        seoulWeekRangeContaining(_focusedYmd).$1,
+      );
+      controller.jumpToPage(_weekPageIndex);
+    } else if (format == CalendarFormat.week) {
       _initWeekPageController();
     } else {
       _weekPageController?.dispose();
@@ -285,9 +336,20 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     if (mounted) unawaited(_refresh());
   }
 
-  Future<void> _openDay(String ymd) {
-    if (_sitesForDay(ymd).isNotEmpty) return _openDaySheet(ymd);
-    return _openFollowDay(ymd);
+  /// 일정이 있으면 항상 하루 시트, 없으면 안내만 (빈 목록 화면으로 보내지 않는다).
+  Future<void> _openDay(String ymd) async {
+    if (_dayTotal(ymd) == 0) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('이 날짜에 일정이 없습니다'),
+            duration: Duration(milliseconds: 1500),
+          ),
+        );
+      return;
+    }
+    await _openDaySheet(ymd);
   }
 
   Future<void> _openFollowDay(String ymd) {
@@ -343,7 +405,26 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                 ),
                 const SizedBox(height: 10),
                 if (follows.isNotEmpty) ...[
-                  _sheetHeader('전화 접수 팔로업 ${follows.length}건', accent),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _sheetHeader(
+                          '전화 접수 팔로업 ${follows.length}건',
+                          accent,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          _openFollowDay(ymd);
+                        },
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text('목록으로 보기'),
+                      ),
+                    ],
+                  ),
                   for (final r in follows) ...[
                     _dayTile(
                       scheme,
@@ -353,6 +434,8 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                         Navigator.of(sheetContext).pop();
                         _openDetail(r);
                       },
+                      // 시트 목록은 열 때 한 번 만든 것 — 저장하면 닫고 달력을 새로 불러온다.
+                      onFollowUp: () => _followUp(r, daySheet: sheetContext),
                     ),
                     const SizedBox(height: 8),
                   ],
@@ -411,20 +494,25 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
           padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
           child: Row(
             children: [
+              // '임시시공' 도 한 줄 — 최소 폭만 두고, 큰 글씨에서는 줄여서 맞춘다.
               Container(
-                width: 40,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                alignment: Alignment.center,
+                constraints: const BoxConstraints(minWidth: 40, maxWidth: 64),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 decoration: BoxDecoration(
                   color: e.kind.color.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(
-                  e.kind.label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: e.kind.color,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    e.kind.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: e.kind.color,
+                    ),
                   ),
                 ),
               ),
@@ -481,13 +569,16 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     if (mounted) unawaited(_refresh());
   }
 
-  Future<void> _followUp(GosuSalesCall row) async {
+  /// [daySheet] 하루 시트 안에서 열었으면 저장 뒤 그 시트를 닫는다 (옛 목록이 남지 않게).
+  Future<void> _followUp(GosuSalesCall row, {BuildContext? daySheet}) async {
     final saved = await showGosuFollowUpSheet(
       context: context,
       ref: ref,
       row: row,
     );
-    if (saved != null && mounted) unawaited(_refresh());
+    if (saved == null) return;
+    if (daySheet != null && daySheet.mounted) Navigator.of(daySheet).pop();
+    if (mounted) unawaited(_refresh());
   }
 
   // ---- 빌드 ----
@@ -523,6 +614,12 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     final counts = _assigneeCounts;
     final login = ref.watch(authControllerProvider)?.name.trim() ?? '';
     final assignees = gosuSortedAssignees(counts, login);
+    // 고른 담당자가 이 기간에 0건이어도 칩은 남긴다 — 안 보이는 필터가 걸린 채 빈 달력이 되지 않게.
+    if (!assignees.contains(_assignee)) {
+      assignees.insert(assignees.isEmpty ? 0 : 1, _assignee);
+    }
+    // 큰 글씨에서도 칩 글자가 잘리지 않게 (배율 1.0 에서는 36 그대로).
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     final individuals = assignees
         .where((a) => a != kGosuAllAssignees && a != kGosuNoAssignee)
         .toList();
@@ -541,13 +638,51 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_loadNotice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Material(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _refresh,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 18,
+                          color: scheme.onErrorContainer,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '$_loadNotice 눌러서 다시 시도',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Row(
             children: [
               Expanded(
                 child: _shortcut(
                   icon: Icons.today_rounded,
-                  label: '오늘 팔로업',
-                  count: _forDay(today).length,
+                  label: '오늘 일정',
+                  count: _dayTotal(today),
                   color: accent,
                   onTap: () => _openDay(today),
                 ),
@@ -568,7 +703,7 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 36,
+            height: 36 * textScale,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               itemCount: assignees.length,
@@ -582,6 +717,8 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
           ),
           const SizedBox(height: 4),
           _buildToolbar(scheme),
+          const SizedBox(height: 4),
+          _buildLegend(scheme),
           const SizedBox(height: 4),
           Expanded(
             child: _format == CalendarFormat.week
@@ -612,7 +749,7 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
             children: [
               Icon(icon, size: 18, color: color),
               const SizedBox(width: 4),
-              // 좁은 폰·큰 글씨에서도 '오늘 팔로업 N건'이 잘리거나
+              // 좁은 폰·큰 글씨에서도 '오늘 일정 N건'이 잘리거나
               // Row overflow 가 나지 않게, 넘치면 통째로 줄여서 맞춘다.
               Expanded(
                 child: FittedBox(
@@ -712,6 +849,39 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     );
   }
 
+  /// 색 안내 한 줄 — 홈페이지 문의 종류 색 + 이름 칩 뜻.
+  Widget _buildLegend(ColorScheme scheme) {
+    final style = TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      color: scheme.onSurfaceVariant,
+    );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          for (final k in GosuSiteEventKind.values) ...[
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: k.color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 3),
+            Text(k.label, style: style),
+            const SizedBox(width: 8),
+          ],
+          Text(
+            _format == CalendarFormat.week
+                ? '· 이름 칩 = 전화 팔로업 담당자'
+                : '· 숫자 = 그날 일정 수',
+            style: style,
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 주 이동 + 주간/월간 + 이번주/이번달.
   Widget _buildToolbar(ColorScheme scheme) {
     final isWeek = _format == CalendarFormat.week;
@@ -759,7 +929,8 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     }
 
     return Container(
-      height: 36,
+      // 큰 글씨에서는 늘어나게 — 고정 높이면 칩 글자가 잘린다.
+      constraints: const BoxConstraints(minHeight: 36),
       padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
@@ -887,7 +1058,17 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     final sites = _sitesForDay(ymd);
     final isToday = ymd == today;
     final isPast = ymd.compareTo(today) < 0;
-    final countColor = isPast ? _overdueColor : accent;
+    // 건수 = 전화 팔로업 + 홈페이지 문의. '지연' 은 지난 전화 팔로업만.
+    final total = rows.length + sites.length;
+    final late = isPast && rows.isNotEmpty;
+    final countColor = late ? _overdueColor : accent;
+    final countLabel = total == 0
+        ? null
+        : !late
+        ? '$total건'
+        : sites.isEmpty
+        ? '지연 ${rows.length}건'
+        : '지연 ${rows.length} · 총 $total건';
 
     var weekdayColor = scheme.onSurfaceVariant;
     if (day.weekday == DateTime.saturday) weekdayColor = Colors.blueAccent;
@@ -1000,15 +1181,22 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              if (rows.isNotEmpty)
-                Padding(
+              if (countLabel != null)
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 100),
                   padding: const EdgeInsets.only(right: 6),
-                  child: Text(
-                    isPast ? '지연 ${rows.length}건' : '${rows.length}건',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w900,
-                      color: countColor,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      countLabel,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w900,
+                        color: countColor,
+                      ),
                     ),
                   ),
                 ),
@@ -1016,6 +1204,8 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                 child: chips.isEmpty
                     ? Text(
                         '일정 없음',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1024,38 +1214,7 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                           ),
                         ),
                       )
-                    : SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const ClampingScrollPhysics(),
-                        child: Row(
-                          children: [
-                            for (final chip in chips)
-                              Container(
-                                margin: const EdgeInsets.only(right: 4),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: chip.$2.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(7),
-                                  border: Border.all(
-                                    color: chip.$2.withValues(alpha: 0.28),
-                                  ),
-                                ),
-                                child: Text(
-                                  chip.$1,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: chip.$2,
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                    : _weekChips(chips),
               ),
               Icon(
                 Icons.chevron_right_rounded,
@@ -1066,6 +1225,78 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  static const _weekChipStyle = TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w800,
+    height: 1.1,
+  );
+
+  /// 주간 행 칩 — 들어가는 만큼만 보이고 나머지는 '+N'.
+  /// (가로 스크롤은 잘린 표시가 없고 주 넘김 스와이프를 가로챈다.)
+  Widget _weekChips(List<(String, Color)> chips) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final base = DefaultTextStyle.of(context).style.merge(_weekChipStyle);
+        final scaler = MediaQuery.textScalerOf(context);
+        // 글자 폭 + 안쪽 여백 14 + 테두리 2 + 오른쪽 간격 4 (+ 어림 오차 2).
+        double widthOf(String label) {
+          final painter = TextPainter(
+            text: TextSpan(text: label, style: base),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final w = painter.width;
+          painter.dispose();
+          return w + 22;
+        }
+
+        var shown = 0;
+        var used = 0.0;
+        for (var i = 0; i < chips.length; i++) {
+          final rest = chips.length - i - 1;
+          final need =
+              widthOf(chips[i].$1) + (rest > 0 ? widthOf('+$rest') : 0);
+          if (used + need > constraints.maxWidth) break;
+          used += widthOf(chips[i].$1);
+          shown++;
+        }
+        // 첫 칩도 안 들어가면 하나는 말줄임으로라도 보여 준다.
+        if (shown == 0) shown = 1;
+        final hidden = chips.length - shown;
+
+        Widget chip(String label, Color color, {required bool ellipsis}) {
+          return Container(
+            margin: const EdgeInsets.only(right: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: color.withValues(alpha: 0.28)),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: ellipsis ? TextOverflow.ellipsis : TextOverflow.clip,
+              style: _weekChipStyle.copyWith(color: color),
+            ),
+          );
+        }
+
+        final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+        // 폭 어림이 빗나가도 RenderFlex overflow 가 나지 않게 이름 칩은 Flexible.
+        return Row(
+          children: [
+            for (final c in chips.take(shown))
+              Flexible(child: chip(c.$1, c.$2, ellipsis: true)),
+            if (hidden > 0) chip('+$hidden', muted, ellipsis: false),
+          ],
+        );
+      },
     );
   }
 
@@ -1173,8 +1404,11 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                   _dayCell(scheme, accent, day, false),
               markerBuilder: (context, date, _) {
                 final ymd = _ymd(date);
-                final count = _forDay(ymd).length;
-                final siteKinds = _sitesForDay(ymd).map((e) => e.kind).toSet();
+                final phoneCount = _forDay(ymd).length;
+                final daySites = _sitesForDay(ymd);
+                // 숫자 = 전화 팔로업 + 홈페이지 문의.
+                final count = phoneCount + daySites.length;
+                final siteKinds = daySites.map((e) => e.kind).toSet();
                 final dots = siteKinds.isEmpty
                     ? null
                     : Positioned(
@@ -1198,7 +1432,8 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                         ),
                       );
                 if (count <= 0) return dots;
-                final past = ymd.compareTo(today) < 0;
+                // 빨강(지연)은 지난 전화 팔로업이 있을 때만.
+                final past = ymd.compareTo(today) < 0 && phoneCount > 0;
                 final badge = Positioned(
                   right: 2,
                   bottom: 1,
@@ -1287,6 +1522,7 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
     Color accent,
     GosuSalesCall row, {
     VoidCallback? onOpen,
+    VoidCallback? onFollowUp,
   }) {
     final phone = row.displayPhone;
     final canCall = normalizePhoneDigits(phone).length >= 8;
@@ -1339,7 +1575,7 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
                   icon: const Icon(Icons.call_rounded),
                 ),
               FilledButton.tonal(
-                onPressed: () => _followUp(row),
+                onPressed: onFollowUp ?? () => _followUp(row),
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 12),

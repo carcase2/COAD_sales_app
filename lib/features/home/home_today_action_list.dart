@@ -29,7 +29,13 @@ class HomeTodayActionList extends StatelessWidget {
     this.emptyMessage = '오늘 조치할 건이 없습니다',
     this.title = '오늘 조치',
     this.accent,
+    this.onTapMore,
+    this.moreLabel,
   });
+
+  /// 미리보기에 다 못 담은 나머지를 여는 곳. 없으면 안내 문구만.
+  final VoidCallback? onTapMore;
+  final String? moreLabel;
 
   final List<HomeTodayActionItem> items;
   final ValueChanged<HomeTodayActionItem> onTapItem;
@@ -64,10 +70,7 @@ class HomeTodayActionList extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               '접수·팔로우가 생기면 여기에 바로 나옵니다.',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
           )
         else ...[
@@ -85,14 +88,34 @@ class HomeTodayActionList extends StatelessWidget {
             const SizedBox(height: 6),
           ],
           if (items.length > previewLimit)
-            Text(
-              '외 ${items.length - previewLimit}건은 위 숫자 칸에서 봅니다.',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: scheme.onSurfaceVariant,
+            if (onTapMore != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onTapMore,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      '외 ${items.length - previewLimit}건 · ${moreLabel ?? '전체 보기'} ›',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: tone,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              Text(
+                '외 ${items.length - previewLimit}건은 위 숫자 칸에서 봅니다.',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
-            ),
         ],
       ],
     );

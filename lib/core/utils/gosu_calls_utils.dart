@@ -85,9 +85,11 @@ int? gosuFollowDueDiffDays(GosuSalesCall row, String todayYmd) {
   final due = DateTime.tryParse(row.followCalendarDateKey);
   final today = DateTime.tryParse(todayYmd);
   if (due == null || today == null) return null;
-  return DateTime.utc(due.year, due.month, due.day)
-      .difference(DateTime.utc(today.year, today.month, today.day))
-      .inDays;
+  return DateTime.utc(
+    due.year,
+    due.month,
+    due.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
 }
 
 /// 목록·달력 배지 문구 — `3일 지남` / `오늘` / `내일` / `D-5`.
@@ -181,10 +183,17 @@ String? validateGosuFollowUpForm({
   required String consultationContent,
   required String nextScheduledDate,
   required String followResult,
+
+  /// 주면 진행중일 때 이보다 앞선 예정일을 막는다 (지난 날짜가 그대로 다시 저장되면 계속 '지연').
+  String? todayYmd,
 }) {
   if (consultationContent.trim().isEmpty) return '팔로업 내용을 입력하세요.';
-  if (followResult == kGosuProgressOpen && nextScheduledDate.trim().isEmpty) {
-    return '진행중이면 다음 팔로업 예정일을 입력하세요.';
+  if (followResult == kGosuProgressOpen) {
+    final next = nextScheduledDate.trim();
+    if (next.isEmpty) return '진행중이면 다음 팔로업 예정일을 입력하세요.';
+    if (todayYmd != null && next.compareTo(todayYmd) < 0) {
+      return '다음 팔로업 예정일이 지난 날짜입니다. 오늘 이후로 다시 고르세요.';
+    }
   }
   return null;
 }
