@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:coad_customer_calls/core/config/env.dart';
 import 'package:coad_customer_calls/data/app_dependencies.dart';
+import 'package:coad_customer_calls/features/contract/contract_document.dart';
 import 'package:coad_customer_calls/features/contract/contract_request_model.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -193,6 +194,27 @@ class ContractRequestRepository {
       ];
     } catch (_) {
       return const [];
+    }
+  }
+
+  /// 계약서 뒤쪽 일반조건 최신 판 (엑셀 계약서와 같은 판). 못 읽으면 빈 목록.
+  Future<ContractTerms> terms(String userId) async {
+    try {
+      final j = await _call(userId, 'GET', null, '/terms') as Map;
+      final t = Map<String, dynamic>.from(j['terms'] as Map? ?? {});
+      return (
+        version: int.tryParse('${t['version'] ?? ''}'),
+        articles: <ContractTermsArticle>[
+          for (final a in (t['articles'] as List? ?? const []))
+            if (a is Map && '${a['title'] ?? ''}'.trim().isNotEmpty)
+              (
+                title: '${a['title']}'.trim(),
+                body: '${a['body'] ?? ''}'.trimRight(),
+              ),
+        ],
+      );
+    } catch (_) {
+      return (version: null, articles: const <ContractTermsArticle>[]);
     }
   }
 

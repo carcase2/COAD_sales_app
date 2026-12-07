@@ -14,6 +14,7 @@ import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_picker.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_register.dart';
 import 'package:coad_customer_calls/providers.dart';
+import 'package:coad_customer_calls/features/contract/contract_preview_page.dart';
 import 'package:coad_customer_calls/features/contract/contract_request_model.dart';
 import 'package:coad_customer_calls/features/contract/contract_request_repository.dart';
 import 'package:flutter/material.dart';
@@ -207,6 +208,14 @@ class ContractRequestPageState extends ConsumerState<ContractRequestPage> {
             unawaited(_openForm(r));
           } else if (a == 'document') {
             unawaited(_document(r));
+          } else if (a == 'preview') {
+            unawaited(
+              Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => ContractPreviewPage(fields: r),
+                ),
+              ),
+            );
           } else {
             unawaited(_act(r, a));
           }
@@ -323,6 +332,11 @@ class ContractRequestPageState extends ConsumerState<ContractRequestPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  OutlinedButton.icon(
+                    onPressed: () => run('preview'),
+                    icon: const Icon(Icons.picture_as_pdf_rounded),
+                    label: const Text('계약서 미리보기·PDF'),
+                  ),
                   if (open && canHandle)
                     FilledButton.icon(
                       onPressed: () => run('complete'),
@@ -1283,6 +1297,18 @@ class _ContractRequestFormPageState
     });
   }
 
+  /// 지금 쓰는 내용으로 계약서 미리보기 (저장 전에도 볼 수 있다)
+  void _preview() {
+    _readControllers();
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ContractPreviewPage(fields: _f.copy()),
+        ),
+      ),
+    );
+  }
+
   Future<void> _save() async {
     _readControllers();
     final err = validateContractFields(_f);
@@ -1565,6 +1591,11 @@ class _ContractRequestFormPageState
         appBar: AppBar(
           title: Text(editing ? '계약서요청 고치기' : '계약서 작성 요청'),
           actions: [
+            IconButton(
+              tooltip: '계약서 미리보기',
+              onPressed: _saving ? null : _preview,
+              icon: const Icon(Icons.picture_as_pdf_rounded),
+            ),
             TextButton.icon(
               onPressed: _saving ? null : _paste,
               icon: const Icon(Icons.content_paste_rounded),
