@@ -61,6 +61,19 @@ final gosuSiteReceivedCountProvider = FutureProvider.autoDispose
           .countReceivedBetween(range.$1, range.$2);
     });
 
+/// 기간 홈페이지 문의 업데이트 건수 (금일 업데이트 타일에 전화와 합산). (fromYmd, toYmdInclusive)
+final gosuSiteUpdatedCountProvider = FutureProvider.autoDispose
+    .family<int, (String, String)>((ref, range) {
+      return ref
+          .read(gosuSitesRepositoryProvider)
+          .countUpdatedBetween(range.$1, range.$2);
+    });
+
+/// 종료 전 홈페이지 문의 건수 (팔로업중 타일에 전화와 합산).
+final gosuSiteOpenCountProvider = FutureProvider.autoDispose<int>((ref) {
+  return ref.read(gosuSitesRepositoryProvider).countOpen();
+});
+
 final usageRepositoryProvider = Provider<UsageRepository>((ref) {
   return UsageRepository();
 });

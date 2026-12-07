@@ -140,8 +140,9 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
 
   /// 멈춘 건 먼저, 그다음 단계 순서(②→⑩), 같은 단계는 오래 머문 건이 위.
   static List<GosuSite> _sortProgress(List<GosuSite> list) {
-    int order(GosuSite s) =>
-        kGosuProgressStages.indexOf(gosuStageFor(s)?.key ?? GosuStageKey.receiving);
+    int order(GosuSite s) => kGosuProgressStages.indexOf(
+      gosuStageFor(s)?.key ?? GosuStageKey.receiving,
+    );
     final now = DateTime.now();
     list.sort((a, b) {
       final sa = gosuPipelineStale(a, now: now) != null ? 0 : 1;
@@ -149,7 +150,10 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
       if (sa != sb) return sa - sb;
       final c = order(a).compareTo(order(b));
       if (c != 0) return c;
-      return gosuDaysInStage(b, now: now).compareTo(gosuDaysInStage(a, now: now));
+      return gosuDaysInStage(
+        b,
+        now: now,
+      ).compareTo(gosuDaysInStage(a, now: now));
     });
     return list;
   }
@@ -468,7 +472,11 @@ class GosuSiteCard extends StatelessWidget {
     required this.onTap,
     this.needsCancelReason = false,
     this.showSource = false,
+    this.scheduleNote,
   });
+
+  /// 팔로우 목록에서 이 건의 일정 ('오늘 방문 14:00 · 12/9 통화'). 맨 위에 강조.
+  final String? scheduleNote;
 
   final GosuSite site;
   final VoidCallback onTap;
@@ -552,21 +560,47 @@ class GosuSiteCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 2),
-              Text(
-                '접수 ${formatSeoulMonthDayTime(site.receivedAt)}',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                site.workerName == null ? '담당 미배정' : '담당 ${site.workerName}',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: site.workerName == null
-                      ? scheme.error
-                      : AppTokens.gosuAccent(scheme),
+              // 접수 시각 · 담당을 한 줄로 (카드 높이 줄이기).
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '접수 ${formatSeoulMonthDayTime(site.receivedAt)} · ',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    TextSpan(
+                      text: site.workerName == null
+                          ? '담당 미배정'
+                          : '담당 ${site.workerName}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: site.workerName == null
+                            ? scheme.error
+                            : AppTokens.gosuAccent(scheme),
+                      ),
+                    ),
+                  ],
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
+              if (scheduleNote != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '📅 $scheduleNote',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: AppTokens.gosuAccent(scheme),
+                  ),
+                ),
+              ],
               const SizedBox(height: 6),
               for (final l in lines)
                 Text(
