@@ -269,48 +269,52 @@ class _MarkDay extends StatelessWidget {
           border: today ? Border.all(color: scheme.primary, width: 1.5) : null,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              number,
-              style: TextStyle(
-                fontSize: large ? 18 : 14,
-                fontWeight: today ? FontWeight.w900 : FontWeight.w700,
-                color: today
-                    ? scheme.primary
-                    : past
-                    ? scheme.onSurfaceVariant.withValues(alpha: 0.7)
-                    : weekend
-                    ? scheme.error
-                    : scheme.onSurface,
+        // 칸 높이(44)보다 글자가 크면(큰 글씨 설정 등) 줄여서 넣는다.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                number,
+                style: TextStyle(
+                  fontSize: large ? 18 : 14,
+                  fontWeight: today ? FontWeight.w900 : FontWeight.w700,
+                  color: today
+                      ? scheme.primary
+                      : past
+                      ? scheme.onSurfaceVariant.withValues(alpha: 0.7)
+                      : weekend
+                      ? scheme.error
+                      : scheme.onSurface,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            SizedBox(
-              height: large ? 18 : 16,
-              child: count == 0
-                  ? null
-                  : Container(
-                      constraints: BoxConstraints(minWidth: large ? 20 : 18),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(
-                        color: badge,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$count',
-                        style: TextStyle(
-                          fontSize: large ? 12 : 11,
-                          height: 1.1,
-                          fontWeight: FontWeight.w900,
-                          color: alert ? scheme.onError : scheme.onPrimary,
+              const SizedBox(height: 2),
+              SizedBox(
+                height: large ? 18 : 16,
+                child: count == 0
+                    ? null
+                    : Container(
+                        constraints: BoxConstraints(minWidth: large ? 20 : 18),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: badge,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            fontSize: large ? 12 : 11,
+                            height: 1.1,
+                            fontWeight: FontWeight.w900,
+                            color: alert ? scheme.onError : scheme.onPrimary,
+                          ),
                         ),
                       ),
-                    ),
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
