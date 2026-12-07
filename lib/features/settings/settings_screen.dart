@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:coad_customer_calls/core/constants/app_meta.dart';
 import 'package:coad_customer_calls/core/utils/admin_permissions.dart';
+import 'package:coad_customer_calls/core/utils/gosu_permissions.dart';
+import 'package:coad_customer_calls/features/gosu_sites/gosu_site_reminders.dart';
 import 'package:coad_customer_calls/core/utils/support_permissions.dart';
 import 'package:coad_customer_calls/features/customer_support/support_due_schedule.dart';
 import 'package:coad_customer_calls/features/customer_support/support_visit_teams_screen.dart';
@@ -32,6 +34,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late bool _notifyGeneralSchedule;
   late bool _notifyDaeguSchedule;
   late bool _notifyAsDue;
+  late bool _notifyGosuSite;
   int _updateHistoryReloadToken = 0;
 
   @override
@@ -48,6 +51,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         prefs.getBool(NotificationService.prefKeyNotifyDaeguSchedule) ?? true;
     _notifyAsDue =
         prefs.getBool(NotificationService.prefKeyNotifyAsDue) ?? true;
+    _notifyGosuSite =
+        prefs.getBool(NotificationService.prefKeyNotifyGosuSite) ?? true;
     _loadFlowUncalledPref();
   }
 
@@ -380,6 +385,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _setNotifyPref(NotificationService.prefKeyNotifyDaeguSchedule, v);
             },
           ),
+          if (canAccessGosuCalls(user))
+            _buildNotifyToggle(
+              title: '홈페이지 문의(고수) 일정·점검 알림',
+              subtitle:
+                  '내 담당 건: 방문·정밀실측·설치 전날 18시·당일, 확인 통화 예정일 9시 반, 매일 10·16시 멈춘 건 점검.',
+              value: _notifyGosuSite,
+              onChanged: (v) {
+                setState(() => _notifyGosuSite = v);
+                unawaited(() async {
+                  await _setNotifyPref(
+                    NotificationService.prefKeyNotifyGosuSite,
+                    v,
+                  );
+                  await refreshGosuSiteReminders(ref);
+                }());
+              },
+            ),
           if (canAccessCustomerSupport(user)) ...[
             _buildNotifyToggle(
               title: 'A/S 방문·발송 예정 알림',
