@@ -78,6 +78,23 @@ class GosuSitesRepository {
     return _sites(res);
   }
 
+  /// 진행 중 (접수중·설치완료·취소를 뺀 고수 상태, 최근 180일) + 앱에 '방문일 확정'을 적은 접수중(②).
+  /// 단계(①~⑪)는 [gosuStageFor] 로 나눈다.
+  Future<List<GosuSite>> fetchInProgress() async {
+    final res = await _client
+        .from(_board)
+        .select()
+        .not(
+          'worker_status',
+          'in',
+          '("$kGosuSiteReceiving","$kGosuSiteCanceled","설치완료")',
+        )
+        .gte('received_at', _boardSinceIso())
+        .order('received_at', ascending: false)
+        .limit(2000);
+    return _sites(res);
+  }
+
   /// 하루(한국 날짜)에 들어온 건 — 상태 무관.
   Future<List<GosuSite>> fetchReceivedOn(String ymd) =>
       fetchReceivedBetween(ymd, ymd);
@@ -193,13 +210,35 @@ class GosuSitesRepository {
   Future<List<GosuSite>> fetchVisitsBetween(
     String fromYmd,
     String toYmdInclusive,
+  ) => fetchDateBetween('onsite_at', fromYmd, toYmdInclusive);
+
+  /// [column] (onsite_at · measured_at · installed_at) 이 [fromYmd, toYmdInclusive] 안에 있는 건.
+  Future<List<GosuSite>> fetchDateBetween(
+    String column,
+    String fromYmd,
+    String toYmdInclusive,
   ) async {
     final res = await _client
         .from(_board)
         .select()
-        .gte('onsite_at', seoulDayStartUtcIso(fromYmd))
-        .lt('onsite_at', seoulDayEndExclusiveUtcIso(toYmdInclusive))
-        .order('onsite_at');
+        .gte(column, seoulDayStartUtcIso(fromYmd))
+        .lt(column, seoulDayEndExclusiveUtcIso(toYmdInclusive))
+        .order(column)
+        .limit(2000);
+    return _sites(res);
+  }
+
+  /// 내 담당 건 알림용: [fromYmd] 부터 [toYmdInclusive] 까지 방문·정밀실측·설치일이 있는 진행 건 +
+  /// 접수중·진행 중 건 (다음 통화 예정일·멈춘 건 점검용). 담당자 이름으로 거른다.
+  Future<List<GosuSite>> fetchOpenForWorker(String workerName) async {
+    final res = await _client
+        .from(_board)
+        .select()
+        .eq('worker_name', workerName)
+        .not('worker_status', 'in', '("$kGosuSiteCanceled","설치완료")')
+        .gte('received_at', _boardSinceIso())
+        .order('received_at', ascending: false)
+        .limit(1000);
     return _sites(res);
   }
 
@@ -305,6 +344,49 @@ class GosuSitesRepository {
           : nextCallYmd == null
           ? null
           : '${round + 1}차 통화',
+      'next_action_at': nextCallYmd,
+      'author': author,
+    });
+  }
+
+  /// 방문 결과 (고수 접수완료·체크시트 미제출 건, 방문일 당일부터).
+  /// 일정 변경이면 [newVisitLabel] ("11/28(금) 14:00") 을 '방문 예정 …' 으로 남긴다.
+  Future<void> insertVisitResult({
+    required GosuSite site,
+    required String outcome,
+    required String? note,
+    required String author,
+    String? newVisitLabel,
+  }) async {
+    final n = note?.trim() ?? '';
+    await _client.from('gosu_site_followups').insert({
+      'gosu_id': site.gosuId,
+      'stage': kGosuVisitStage,
+      'result': gosuVisitResultText(outcome),
+      'reason': n.isEmpty ? null : n,
+      'next_action': newVisitLabel == null
+          ? null
+          : '$kGosuSiteVisitPrefix$newVisitLabel',
+      'author': author,
+    });
+  }
+
+  /// ⑥견적 확인 · ⑦계약금 확인 통화. 포기(진행 안 함·계약 포기)는 예정일 없이 남긴다.
+  Future<void> insertStageCall({
+    required GosuSite site,
+    required GosuStageCallKind kind,
+    required String outcome,
+    required String content,
+    required String author,
+    String? nextCallYmd,
+  }) async {
+    final sc = kGosuStageCalls[kind]!;
+    await _client.from('gosu_site_followups').insert({
+      'gosu_id': site.gosuId,
+      'stage': sc.stage,
+      'result': gosuStageCallText(kind, outcome),
+      'reason': content.trim(),
+      'next_action': nextCallYmd == null ? null : '${sc.stage} 통화',
       'next_action_at': nextCallYmd,
       'author': author,
     });

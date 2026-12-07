@@ -28,6 +28,15 @@ class GosuSite {
     this.lastNextAction,
     this.lastNextActionAt,
     this.followupCount = 0,
+    this.statusCode,
+    this.adminStatusCode,
+    this.statusSince,
+    this.checkedAt,
+    this.contractedAt,
+    this.depositStatus,
+    this.depositPaidAt,
+    this.measuredAt,
+    this.installedAt,
   });
 
   final String gosuId;
@@ -61,6 +70,28 @@ class GosuSite {
   /// 다음 통화 예정일 (YYYY-MM-DD)
   final String? lastNextActionAt;
   final int followupCount;
+
+  // ---- 진행 단계 판정용 (coad-gosu-followup `lib/pipeline.ts`) ----
+  /// 고수 진행 코드 (3001 = 견적 도착, 6001 = 시공 준비 …)
+  final String? statusCode;
+
+  /// 고수 관리자 입찰 코드 (2009 = 입찰 마감·계약 안 됨)
+  final String? adminStatusCode;
+
+  /// 고수에서 지금 상태로 바뀐 시각
+  final DateTime? statusSince;
+  final DateTime? checkedAt;
+  final DateTime? contractedAt;
+
+  /// 계약금 결제 상태 ('결제완료' | '미결제')
+  final String? depositStatus;
+  final DateTime? depositPaidAt;
+
+  /// 계약 후 정밀실측 일시
+  final DateTime? measuredAt;
+
+  /// 설치일 (미래면 설치 예정)
+  final DateTime? installedAt;
 
   factory GosuSite.fromJson(Map<String, dynamic> j) {
     String? s(String k) {
@@ -100,6 +131,15 @@ class GosuSite {
       lastNextAction: s('last_next_action'),
       lastNextActionAt: s('last_next_action_at'),
       followupCount: (j['followup_count'] as num?)?.toInt() ?? 0,
+      statusCode: s('status_code'),
+      adminStatusCode: s('admin_status_code'),
+      statusSince: parseSupabaseTimestampUtc(j['status_since']),
+      checkedAt: parseSupabaseTimestampUtc(j['checked_at']),
+      contractedAt: parseSupabaseTimestampUtc(j['contracted_at']),
+      depositStatus: s('deposit_status'),
+      depositPaidAt: parseSupabaseTimestampUtc(j['deposit_paid_at']),
+      measuredAt: parseSupabaseTimestampUtc(j['measured_at']),
+      installedAt: parseSupabaseTimestampUtc(j['installed_at']),
     );
   }
 

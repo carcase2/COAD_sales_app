@@ -1,4 +1,5 @@
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
+import 'package:coad_customer_calls/core/utils/gosu_site_pipeline.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
@@ -11,9 +12,9 @@ import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum GosuSiteTab { today, receiving, cancel }
+enum GosuSiteTab { today, receiving, progress, cancel }
 
-/// 고수 사이트 홈페이지 문의 목록. 오늘 접수 · 접수중 · 접수취소.
+/// 고수 사이트 홈페이지 문의 목록. 오늘 접수 · 접수중 · 진행(②~⑩) · 접수취소.
 class GosuSiteListScreen extends ConsumerStatefulWidget {
   const GosuSiteListScreen({
     super.key,
@@ -29,7 +30,7 @@ class GosuSiteListScreen extends ConsumerStatefulWidget {
 class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(
-    length: 3,
+    length: GosuSiteTab.values.length,
     vsync: this,
     initialIndex: widget.initialTab.index,
   );
@@ -41,6 +42,8 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
   Object? _error;
   bool _staleOnly = false;
   GosuSiteBucket? _todayBucket;
+  GosuStageKey? _stage;
+  bool _progressStaleOnly = false;
   bool _syncing = false;
   String _query = '';
 
@@ -68,15 +71,26 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
         repo.fetchReceivedOn(todayYmdSeoul()),
         repo.fetchReceiving(),
         repo.fetchCanceled(),
+        repo.fetchInProgress(),
       ]);
       final withReason = await repo.fetchCancelReasonIds(
         results[2].map((s) => s.gosuId),
       );
       final lastSync = await repo.fetchLastSyncAt();
+      // 진행 = ②방문 확정(고수는 아직 접수중) + 고수 접수완료 이후 (①·⑪·취소 제외)
+      final progress = [
+        ...results[1].where(
+          (s) => gosuStageFor(s)?.key == GosuStageKey.visitset,
+        ),
+        ...results[3].where(
+          (s) => kGosuProgressStages.contains(gosuStageFor(s)?.key),
+        ),
+      ];
       if (!mounted) return;
       setState(() {
         _rows[GosuSiteTab.today] = results[0];
         _rows[GosuSiteTab.receiving] = results[1];
+        _rows[GosuSiteTab.progress] = _sortProgress(progress);
         _rows[GosuSiteTab.cancel] = results[2];
         _cancelWithReason = withReason;
         _lastSync = lastSync;
@@ -124,10 +138,34 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
   bool _needsCancelReason(GosuSite s) =>
       !_cancelWithReason.contains(s.gosuId) && s.gosuMemo == null;
 
+  /// 멈춘 건 먼저, 그다음 단계 순서(②→⑩), 같은 단계는 오래 머문 건이 위.
+  static List<GosuSite> _sortProgress(List<GosuSite> list) {
+    int order(GosuSite s) =>
+        kGosuProgressStages.indexOf(gosuStageFor(s)?.key ?? GosuStageKey.receiving);
+    final now = DateTime.now();
+    list.sort((a, b) {
+      final sa = gosuPipelineStale(a, now: now) != null ? 0 : 1;
+      final sb = gosuPipelineStale(b, now: now) != null ? 0 : 1;
+      if (sa != sb) return sa - sb;
+      final c = order(a).compareTo(order(b));
+      if (c != 0) return c;
+      return gosuDaysInStage(b, now: now).compareTo(gosuDaysInStage(a, now: now));
+    });
+    return list;
+  }
+
   List<GosuSite> _filtered(GosuSiteTab tab) {
     var list = _rows[tab] ?? const <GosuSite>[];
     if (tab == GosuSiteTab.receiving && _staleOnly) {
       list = list.where((s) => gosuSiteStaleReason(s) != null).toList();
+    }
+    if (tab == GosuSiteTab.progress) {
+      if (_stage != null) {
+        list = list.where((s) => gosuStageFor(s)?.key == _stage).toList();
+      }
+      if (_progressStaleOnly) {
+        list = list.where((s) => gosuPipelineStale(s) != null).toList();
+      }
     }
     if (tab == GosuSiteTab.today) {
       // 대응 순서: 접수중(통화 필요) → 접수완료 → 취소
@@ -178,6 +216,10 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
     final cancelTodo = (_rows[GosuSiteTab.cancel] ?? const [])
         .where(_needsCancelReason)
         .length;
+    final progress = _rows[GosuSiteTab.progress] ?? const <GosuSite>[];
+    final progressStale = progress
+        .where((s) => gosuPipelineStale(s) != null)
+        .length;
 
     String tabLabel(String name, int? n) => n == null ? name : '$name $n';
 
@@ -216,10 +258,13 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           labelStyle: const TextStyle(fontWeight: FontWeight.w900),
           tabs: [
             Tab(text: tabLabel('오늘 접수', _rows[GosuSiteTab.today]?.length)),
             Tab(text: tabLabel('접수중', _rows[GosuSiteTab.receiving]?.length)),
+            Tab(text: tabLabel('진행', _rows[GosuSiteTab.progress]?.length)),
             Tab(text: tabLabel('접수취소', _loading ? null : cancelTodo)),
           ],
         ),
@@ -312,6 +357,56 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
                           ),
                         ],
                       ),
+                      Column(
+                        children: [
+                          SizedBox(
+                            height: 48,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                              children: [
+                                if (progressStale > 0 || _progressStaleOnly)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: FilterChip(
+                                      label: Text('멈춘 건 $progressStale'),
+                                      selected: _progressStaleOnly,
+                                      selectedColor: scheme.errorContainer,
+                                      onSelected: (v) => setState(
+                                        () => _progressStaleOnly = v,
+                                      ),
+                                    ),
+                                  ),
+                                for (final k in kGosuProgressStages)
+                                  if (progress.any(
+                                        (s) => gosuStageFor(s)?.key == k,
+                                      ) ||
+                                      _stage == k)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        label: Text(
+                                          '${kGosuStages.firstWhere((s) => s.key == k).numbered} ${progress.where((s) => gosuStageFor(s)?.key == k).length}',
+                                        ),
+                                        selected: _stage == k,
+                                        onSelected: (v) => setState(
+                                          () => _stage = v ? k : null,
+                                        ),
+                                      ),
+                                    ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: _list(
+                              GosuSiteTab.progress,
+                              _stage == null
+                                  ? '진행 중인 홈페이지 문의가 없습니다.'
+                                  : '이 단계에 해당하는 건이 없습니다.',
+                            ),
+                          ),
+                        ],
+                      ),
                       _list(GosuSiteTab.cancel, '최근 30일 접수취소가 없습니다.'),
                     ],
                   ),
@@ -385,26 +480,35 @@ class GosuSiteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final stale = gosuSiteStaleReason(site);
+    final stale = gosuPipelineStale(site);
     final call = site.lastResult == null
         ? null
         : parseGosuSiteCall(site.lastResult!);
     final canceled = site.workerStatus == kGosuSiteCanceled;
+    final receiving = site.workerStatus == kGosuSiteReceiving;
+    final stage = gosuStageFor(site);
     final statusColor = canceled
         ? scheme.error
-        : site.workerStatus == kGosuSiteReceiving
+        : receiving
         ? AppTokens.gosuAccent(scheme)
         : scheme.tertiary;
+    final mismatch = gosuVisitMismatch(site);
+    final measure = gosuMeasureCell(site);
+    final detail = gosuStageDetail(site);
+    final showSub = !receiving && !canceled && stage != null;
 
     final lines = <String>[
       '${site.displayPhone} · ${gosuSiteRegion(site)}',
       site.productLabel,
-      if (call != null)
+      if (showSub)
+        [gosuSubStage(site), ?detail].join(' · ')
+      else if (call != null)
         '${call.round}차 통화 · ${call.outcome}${site.lastNextActionAt != null && !canceled ? ' → 다음 ${formatSeoulDate(site.lastNextActionAt)}' : ''}'
       else if (!canceled)
         '통화 기록 없음',
       if (site.onsiteAt != null && !canceled)
         '방문 ${formatSeoulMonthDayTime(site.onsiteAt)}',
+      if (measure != null && !canceled) '정밀실측 $measure',
     ];
 
     return Material(
@@ -442,7 +546,7 @@ class GosuSiteCard extends StatelessWidget {
                   ),
                   _Chip(
                     text:
-                        '${showSource ? '홈페이지 · ' : ''}${gosuSiteStatusLabel(site.workerStatus)}',
+                        '${showSource ? '홈페이지 · ' : ''}${gosuStageLabel(site)}',
                     color: statusColor,
                   ),
                 ],
@@ -471,10 +575,21 @@ class GosuSiteCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13),
                 ),
+              if (mismatch != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '📅 앱 방문일 ${mismatch.app} ≠ 고수 ${mismatch.gosu}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: scheme.error,
+                  ),
+                ),
+              ],
               if (stale != null) ...[
                 const SizedBox(height: 6),
                 Text(
-                  '⚠ $stale',
+                  stale.startsWith('🚨') ? stale : '⚠ $stale',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,

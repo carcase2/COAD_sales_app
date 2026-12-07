@@ -19,6 +19,7 @@ import 'package:coad_customer_calls/data/work_task_repository.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_calendar_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_detail_screen.dart';
+import 'package:coad_customer_calls/features/gosu_sites/gosu_site_list_screen.dart';
 import 'package:coad_customer_calls/features/sales_calls/sales_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/work/work_requests_screen.dart';
 import 'package:coad_customer_calls/features/work/work_tasks_screen.dart';
@@ -96,9 +97,37 @@ class SupportVisitSoonNotice {
   final DateTime when;
 }
 
+/// 홈페이지 문의(고수) 로컬 알림 한 건 — 날짜 알림(방문·정밀실측·설치·확인 통화) 또는 점검 요약.
+class GosuSiteReminder {
+  const GosuSiteReminder({
+    required this.key,
+    required this.title,
+    required this.body,
+    required this.when,
+    this.gosuId,
+  });
+
+  /// 알림 id 를 만드는 고유 키 (예: "visit-eve:abc123", "check:10")
+  final String key;
+  final String title;
+  final String body;
+
+  /// 기기 로컬(서울) 벽시계
+  final DateTime when;
+
+  /// 있으면 탭 시 그 문의 상세, 없으면 '진행' 목록
+  final String? gosuId;
+}
+
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
+  static const String _androidChannelGosuSiteId = 'gosu_site_reminders';
+  static const String _androidChannelGosuSiteName = '홈페이지 문의(고수) 일정·점검';
+  static const String _androidChannelGosuSiteDesc =
+      '내 담당 건의 방문·정밀실측·설치 전날·당일, 확인 통화 예정일, 하루 두 번 멈춘 건 점검';
+  static const String _gosuSiteReminderTag = 'gosu_site_reminder';
+  static const String prefKeyNotifyGosuSite = 'notify_enabled_gosu_site_v1';
   static const String _androidChannelCallId = 'call_notifications';
   static const String _androidChannelIssuanceId = 'issuance_notifications';
   static const String _androidChannelScheduleId = 'schedule_notifications';
@@ -258,6 +287,8 @@ class NotificationService {
         return _androidChannelAsVisitSoonName;
       case _androidChannelWorkId:
         return _androidChannelWorkName;
+      case _androidChannelGosuSiteId:
+        return _androidChannelGosuSiteName;
       default:
         return _androidChannelGeneralName;
     }
@@ -279,6 +310,8 @@ class NotificationService {
         return _androidChannelAsVisitSoonDesc;
       case _androidChannelWorkId:
         return _androidChannelWorkDesc;
+      case _androidChannelGosuSiteId:
+        return _androidChannelGosuSiteDesc;
       default:
         return _androidChannelGeneralDesc;
     }
@@ -398,6 +431,7 @@ class NotificationService {
         _androidChannelAsVisitSoonId,
         _androidChannelGeneralId,
         _androidChannelWorkId,
+        _androidChannelGosuSiteId,
       ];
       for (final id in ids) {
         await androidPlugin.createNotificationChannel(
@@ -945,6 +979,10 @@ class NotificationService {
       _navigateToGosuSiteDetail(gosuSiteId);
       return;
     }
+    if ((data['type'] ?? '').toString() == 'gosu_site_check') {
+      _navigateToGosuSiteProgress();
+      return;
+    }
     if (_isGosuFollowDueNotification(data)) {
       final gosuId = _extractGosuReceptionId(data);
       final count = int.tryParse((data['follow_count'] ?? '').toString()) ?? 1;
@@ -1182,6 +1220,141 @@ class NotificationService {
         settings: RouteSettings(name: routeName),
       ),
     );
+  }
+
+  /// 고수 점검 알림 탭 → 홈페이지 문의 '진행' 목록.
+  static void _navigateToGosuSiteProgress({int attempt = 0}) {
+    final nav = navigatorKey.currentState;
+    final ctx = navigatorKey.currentContext;
+    var loggedIn = false;
+    if (ctx != null) {
+      try {
+        loggedIn =
+            ProviderScope.containerOf(ctx).read(authControllerProvider) != null;
+      } catch (_) {}
+    }
+    if (nav == null || !loggedIn) {
+      _queuePendingData({'type': 'gosu_site_check'});
+      if (attempt < 40) {
+        Future<void>.delayed(
+          Duration(milliseconds: 150 + attempt * 60),
+          () => _navigateToGosuSiteProgress(attempt: attempt + 1),
+        );
+      }
+      return;
+    }
+    _pendingMessageData = null;
+    const routeName = 'GosuSiteProgress';
+    if (_topRouteName(nav) == routeName) return;
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            const GosuSiteListScreen(initialTab: GosuSiteTab.progress),
+        settings: const RouteSettings(name: routeName),
+      ),
+    );
+  }
+
+  /// 홈페이지 문의(고수) 로컬 알림을 [items] 로 다시 맞춘다 (전에 잡은 것은 모두 지운다).
+  static Future<void> syncGosuSiteReminders(
+    List<GosuSiteReminder> items,
+  ) async {
+    await cancelGosuSiteReminders();
+    if (items.isEmpty) return;
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _androidChannelGosuSiteId,
+        _androidChannelGosuSiteName,
+        channelDescription: _androidChannelGosuSiteDesc,
+        importance: Importance.max,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.reminder,
+        tag: _gosuSiteReminderTag,
+        autoCancel: true,
+      ),
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+    final now = tz.TZDateTime.now(tz.local);
+    final used = <int>{};
+    var n = 0;
+    for (final item in items) {
+      final when = tz.TZDateTime(
+        tz.local,
+        item.when.year,
+        item.when.month,
+        item.when.day,
+        item.when.hour,
+        item.when.minute,
+      );
+      if (!when.isAfter(now)) continue;
+      var id = 'gosu_site:${item.key}'.hashCode & 0x7fffffff;
+      while (used.contains(id) ||
+          _asDueNotifIds.contains(id) ||
+          id == 0) {
+        id = (id + 97) & 0x7fffffff;
+      }
+      used.add(id);
+      final payload = jsonEncode(
+        item.gosuId != null
+            ? {
+                'type': 'gosu_site_reception',
+                'gosu_site_id': item.gosuId,
+                'reminder': _gosuSiteReminderTag,
+              }
+            : {'type': 'gosu_site_check', 'reminder': _gosuSiteReminderTag},
+      );
+      try {
+        await _localNotifications.zonedSchedule(
+          id: id,
+          title: item.title,
+          body: item.body,
+          scheduledDate: when,
+          notificationDetails: details,
+          payload: payload,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+        n++;
+      } catch (e) {
+        _log('exact gosu-site reminder failed id=$id: $e');
+        try {
+          await _localNotifications.zonedSchedule(
+            id: id,
+            title: item.title,
+            body: item.body,
+            scheduledDate: when,
+            notificationDetails: details,
+            payload: payload,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+          n++;
+        } catch (e2) {
+          _log('inexact gosu-site reminder failed id=$id: $e2');
+        }
+      }
+    }
+    _log('synced gosu-site reminders n=$n');
+  }
+
+  static Future<void> cancelGosuSiteReminders() async {
+    try {
+      final pending = await _localNotifications.pendingNotificationRequests();
+      for (final p in pending) {
+        if (!(p.payload ?? '').contains(_gosuSiteReminderTag)) continue;
+        try {
+          await _localNotifications.cancel(id: p.id, tag: _gosuSiteReminderTag);
+        } catch (_) {
+          try {
+            await _localNotifications.cancel(id: p.id);
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      _log('cancel gosu-site reminders failed: $e');
+    }
   }
 
   static String? _extractGosuReceptionId(Map<String, dynamic> data) {

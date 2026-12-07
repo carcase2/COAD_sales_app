@@ -37,6 +37,7 @@ import 'package:coad_customer_calls/features/customer_support/customer_support_h
 import 'package:coad_customer_calls/features/customer_support/reception_create_host_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/reception_kind_sheet.dart';
 import 'package:coad_customer_calls/features/customer_support/support_due_schedule.dart';
+import 'package:coad_customer_calls/features/gosu_sites/gosu_site_reminders.dart';
 import 'package:coad_customer_calls/features/checksheet/checksheet_search_screen.dart';
 import 'package:coad_customer_calls/data/checksheet_archive_repository.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_hub_screen.dart';
@@ -137,6 +138,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
       Future<void>.delayed(const Duration(seconds: 5), () {
         if (!mounted) return;
         unawaited(refreshSupportDueReminders(ref));
+        unawaited(refreshGosuSiteReminders(ref));
       });
     });
 
@@ -189,6 +191,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
     if (state == AppLifecycleState.resumed) {
       unawaited(NotificationService.onAppResumed());
       unawaited(refreshSupportDueReminders(ref));
+      unawaited(refreshGosuSiteReminders(ref));
       final user = ref.read(authControllerProvider);
       if (user != null) {
         unawaited(NotificationService.updateTokenInSupabase(user.id));
