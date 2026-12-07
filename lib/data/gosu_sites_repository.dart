@@ -228,6 +228,23 @@ class GosuSitesRepository {
     return _sites(res);
   }
 
+  /// 날짜(YYYY-MM-DD) 칸 [column] (last_next_action_at · last_tentative_install_at) 이
+  /// [fromYmd, toYmdInclusive] 안에 있는 건.
+  Future<List<GosuSite>> fetchYmdBetween(
+    String column,
+    String fromYmd,
+    String toYmdInclusive,
+  ) async {
+    final res = await _client
+        .from(_board)
+        .select()
+        .gte(column, fromYmd)
+        .lt(column, addDaysToYmd(toYmdInclusive, 1))
+        .order(column)
+        .limit(2000);
+    return _sites(res);
+  }
+
   /// 내 담당 건 알림용: [fromYmd] 부터 [toYmdInclusive] 까지 방문·정밀실측·설치일이 있는 진행 건 +
   /// 접수중·진행 중 건 (다음 통화 예정일·멈춘 건 점검용). 담당자 이름으로 거른다.
   Future<List<GosuSite>> fetchOpenForWorker(String workerName) async {

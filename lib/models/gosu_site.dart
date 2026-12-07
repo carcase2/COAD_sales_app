@@ -37,6 +37,7 @@ class GosuSite {
     this.depositPaidAt,
     this.measuredAt,
     this.installedAt,
+    this.lastTentativeInstallAt,
   });
 
   final String gosuId;
@@ -93,6 +94,9 @@ class GosuSite {
   /// 설치일 (미래면 설치 예정)
   final DateTime? installedAt;
 
+  /// 영업이 적은 임시 시공일 (YYYY-MM-DD, 고수 설치일이 아직 없을 때)
+  final String? lastTentativeInstallAt;
+
   factory GosuSite.fromJson(Map<String, dynamic> j) {
     String? s(String k) {
       final v = j[k];
@@ -140,6 +144,7 @@ class GosuSite {
       depositPaidAt: parseSupabaseTimestampUtc(j['deposit_paid_at']),
       measuredAt: parseSupabaseTimestampUtc(j['measured_at']),
       installedAt: parseSupabaseTimestampUtc(j['installed_at']),
+      lastTentativeInstallAt: s('last_tentative_install_at'),
     );
   }
 
