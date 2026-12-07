@@ -5,6 +5,7 @@ import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
 import 'package:coad_customer_calls/data/gosu_sites_repository.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_combined_reception_screen.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_list_screen.dart';
+import 'package:coad_customer_calls/features/gosu_sites/gosu_site_schedule.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_visit_calendar_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_widgets.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_calendar_screen.dart';
@@ -78,24 +79,34 @@ class GosuHomePanel extends ConsumerWidget {
     );
   }
 
-  Future<void> _openReception(
+  /// 전화 접수 + 홈페이지 문의를 한 목록으로 (출처·상태·세부 필터).
+  Future<void> _openCombined(
     BuildContext context,
-    WidgetRef ref,
-    (String, String) range,
-    GosuAssigneeStart start,
-  ) {
+    WidgetRef ref, {
+    required GosuCombinedKind kind,
+    required String title,
+    required GosuAssigneeStart start,
+    (String, String)? range,
+  }) {
     return Navigator.of(context)
         .push(
           MaterialPageRoute<void>(
             builder: (_) => GosuCombinedReceptionScreen(
-              title: receptionLabel,
-              fromYmd: range.$1,
-              toYmdInclusive: range.$2,
+              kind: kind,
+              title: title,
+              fromYmd: range?.$1,
+              toYmdInclusive: range?.$2,
               assigneeStart: start,
             ),
           ),
         )
-        .then((_) => ref.invalidate(gosuSiteReceivedCountProvider));
+        .then((_) {
+          ref.invalidate(gosuSiteReceivedCountProvider);
+          ref.invalidate(gosuSiteUpdatedCountProvider);
+          ref.invalidate(gosuSiteOpenCountProvider);
+          ref.invalidate(gosuSiteEventsProvider);
+          ref.invalidate(gosuHomeCountsProvider);
+        });
   }
 
   @override
@@ -111,6 +122,15 @@ class GosuHomePanel extends ConsumerWidget {
     // 금일 접수 = 전화 접수(gosu_sales_calls) + 홈페이지 문의(gosu_sites)
     final siteCount =
         ref.watch(gosuSiteReceivedCountProvider(range)).valueOrNull ?? 0;
+    // 금일 팔로우 = 전화 접수 팔로업 + 홈페이지 문의 일정(방문·실측·설치·임시시공·통화)
+    // (목록과 같게 일정이 여러 개여도 한 건으로 센다)
+    final siteEvents =
+        ref.watch(gosuSiteEventsProvider(range)).valueOrNull ?? const [];
+    final siteEventCount = siteEvents.map((e) => e.site.gosuId).toSet().length;
+    // 금일 업데이트·팔로업중도 홈페이지 문의를 합산
+    final siteUpdated =
+        ref.watch(gosuSiteUpdatedCountProvider(range)).valueOrNull ?? 0;
+    final siteOpen = ref.watch(gosuSiteOpenCountProvider).valueOrNull ?? 0;
 
     final body = Column(
       mainAxisSize: MainAxisSize.min,
@@ -124,34 +144,46 @@ class GosuHomePanel extends ConsumerWidget {
                 subtitle: '전화 ${counts.periodReception} · 홈페이지 $siteCount',
                 icon: Icons.today_rounded,
                 count: counts.periodReception + siteCount,
-                onTap: () =>
-                    _openReception(context, ref, range, GosuAssigneeStart.mine),
-                onLongPress: () =>
-                    _openReception(context, ref, range, GosuAssigneeStart.pick),
+                onTap: () => _openCombined(
+                  context,
+                  ref,
+                  kind: GosuCombinedKind.reception,
+                  title: receptionLabel,
+                  range: range,
+                  start: GosuAssigneeStart.mine,
+                ),
+                onLongPress: () => _openCombined(
+                  context,
+                  ref,
+                  kind: GosuCombinedKind.reception,
+                  title: receptionLabel,
+                  range: range,
+                  start: GosuAssigneeStart.pick,
+                ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: SupportHubTile(
                 title: updatedLabel,
-                subtitle: '해당 기간 업데이트',
+                subtitle: '전화 ${counts.periodUpdated} · 홈페이지 $siteUpdated',
                 icon: Icons.update_rounded,
-                count: counts.periodUpdated,
-                onTap: () => _openList(
+                count: counts.periodUpdated + siteUpdated,
+                onTap: () => _openCombined(
                   context,
-                  mode: GosuListMode.updatedRange,
+                  ref,
+                  kind: GosuCombinedKind.updated,
                   title: updatedLabel,
-                  fromYmd: range.$1,
-                  toYmdInclusive: range.$2,
-                  assigneeStart: GosuAssigneeStart.mine,
+                  range: range,
+                  start: GosuAssigneeStart.mine,
                 ),
-                onLongPress: () => _openList(
+                onLongPress: () => _openCombined(
                   context,
-                  mode: GosuListMode.updatedRange,
+                  ref,
+                  kind: GosuCombinedKind.updated,
                   title: updatedLabel,
-                  fromYmd: range.$1,
-                  toYmdInclusive: range.$2,
-                  assigneeStart: GosuAssigneeStart.pick,
+                  range: range,
+                  start: GosuAssigneeStart.pick,
                 ),
               ),
             ),
@@ -163,21 +195,23 @@ class GosuHomePanel extends ConsumerWidget {
             Expanded(
               child: SupportHubTile(
                 title: '팔로업중',
-                subtitle: '종료 전',
+                subtitle: '전화 ${counts.awaitingFollowUp} · 홈페이지 $siteOpen',
                 icon: Icons.phone_callback_rounded,
-                count: counts.awaitingFollowUp,
-                alert: counts.awaitingFollowUp > 0,
-                onTap: () => _openList(
+                count: counts.awaitingFollowUp + siteOpen,
+                alert: counts.awaitingFollowUp + siteOpen > 0,
+                onTap: () => _openCombined(
                   context,
-                  mode: GosuListMode.awaitingFollowUp,
+                  ref,
+                  kind: GosuCombinedKind.awaiting,
                   title: '팔로업중',
-                  assigneeStart: GosuAssigneeStart.mine,
+                  start: GosuAssigneeStart.mine,
                 ),
-                onLongPress: () => _openList(
+                onLongPress: () => _openCombined(
                   context,
-                  mode: GosuListMode.awaitingFollowUp,
+                  ref,
+                  kind: GosuCombinedKind.awaiting,
                   title: '팔로업중',
-                  assigneeStart: GosuAssigneeStart.pick,
+                  start: GosuAssigneeStart.pick,
                 ),
               ),
             ),
@@ -185,25 +219,25 @@ class GosuHomePanel extends ConsumerWidget {
             Expanded(
               child: SupportHubTile(
                 title: followLabel,
-                subtitle: '예정일 기준',
+                subtitle: '전화 ${counts.periodFollow} · 홈페이지 $siteEventCount',
                 icon: Icons.event_available_rounded,
-                count: counts.periodFollow,
-                alert: counts.periodFollow > 0,
-                onTap: () => _openList(
+                count: counts.periodFollow + siteEventCount,
+                alert: counts.periodFollow + siteEventCount > 0,
+                onTap: () => _openCombined(
                   context,
-                  mode: GosuListMode.followRange,
+                  ref,
+                  kind: GosuCombinedKind.follow,
                   title: followLabel,
-                  fromYmd: range.$1,
-                  toYmdInclusive: range.$2,
-                  assigneeStart: GosuAssigneeStart.mine,
+                  range: range,
+                  start: GosuAssigneeStart.mine,
                 ),
-                onLongPress: () => _openList(
+                onLongPress: () => _openCombined(
                   context,
-                  mode: GosuListMode.followRange,
+                  ref,
+                  kind: GosuCombinedKind.follow,
                   title: followLabel,
-                  fromYmd: range.$1,
-                  toYmdInclusive: range.$2,
-                  assigneeStart: GosuAssigneeStart.pick,
+                  range: range,
+                  start: GosuAssigneeStart.pick,
                 ),
               ),
             ),

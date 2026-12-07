@@ -5,10 +5,12 @@ import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_assignee_picker.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
+import 'package:coad_customer_calls/core/utils/gosu_site_pipeline.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_bucket_chips.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_list_screen.dart';
+import 'package:coad_customer_calls/features/gosu_sites/gosu_site_schedule.dart';
 import 'package:coad_customer_calls/models/gosu_sales_call.dart';
 import 'package:coad_customer_calls/models/gosu_site.dart';
 import 'package:coad_customer_calls/providers.dart';
@@ -16,20 +18,45 @@ import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// 금일 접수 — 전화 접수(gosu_sales_calls) + 홈페이지 문의(gosu_sites) 를 한 목록으로.
+/// 자동문의고수 목록 종류 — 전화 접수와 홈페이지 문의를 어떤 기준으로 모으나.
+enum GosuCombinedKind {
+  /// 금일 접수: 기간에 접수된 건.
+  reception(GosuListMode.dateRange, '접수'),
+
+  /// 금일 업데이트: 기간에 기록이 남았거나 (홈페이지는) 고수 상태가 바뀐 건.
+  updated(GosuListMode.updatedRange, '업데이트'),
+
+  /// 팔로업중: 종료 전 (기간 무관).
+  awaiting(GosuListMode.awaitingFollowUp, '팔로업중'),
+
+  /// 금일 팔로우: 기간에 예정이 있는 건 (홈페이지는 방문·실측·설치·임시시공·통화).
+  follow(GosuListMode.followRange, '팔로우');
+
+  const GosuCombinedKind(this.phoneMode, this.noun);
+  final GosuListMode phoneMode;
+  final String noun;
+  bool get ranged => this != GosuCombinedKind.awaiting;
+}
+
+/// 자동문의고수 합친 목록 — 전화 접수(gosu_sales_calls) + 홈페이지 문의(gosu_sites) 를 한 목록으로.
+/// 출처·상태·세부(진행 단계) 필터는 종류와 관계없이 같다.
 class GosuCombinedReceptionScreen extends ConsumerStatefulWidget {
   const GosuCombinedReceptionScreen({
     super.key,
     required this.title,
-    required this.fromYmd,
-    required this.toYmdInclusive,
+    this.fromYmd,
+    this.toYmdInclusive,
+    this.kind = GosuCombinedKind.reception,
     this.assigneeStart = GosuAssigneeStart.all,
   });
 
   final GosuAssigneeStart assigneeStart;
   final String title;
-  final String fromYmd;
-  final String toYmdInclusive;
+  final GosuCombinedKind kind;
+
+  /// [GosuCombinedKind.awaiting] 이면 쓰지 않는다.
+  final String? fromYmd;
+  final String? toYmdInclusive;
 
   @override
   ConsumerState<GosuCombinedReceptionScreen> createState() =>
@@ -37,6 +64,24 @@ class GosuCombinedReceptionScreen extends ConsumerStatefulWidget {
 }
 
 enum _Source { all, phone, homepage }
+
+/// 상태 칩(접수중·취소)과 같은 뜻이라 세부 줄에서 빼는 단계.
+const _sameAsStatus = {GosuStageKey.receiving, GosuStageKey.canceled};
+
+/// 홈페이지 문의 통화 기록 필터 (고수팔로우 웹 '오늘 접수'와 같음).
+enum _CallFilter {
+  called('통화 기록 있음'),
+  noCall('통화 기록 없음');
+
+  const _CallFilter(this.label);
+  final String label;
+
+  bool matches(GosuSite s) => switch (this) {
+    _CallFilter.called => s.followupCount > 0,
+    _CallFilter.noCall =>
+      s.workerStatus == kGosuSiteReceiving && s.followupCount == 0,
+  };
+}
 
 class _Entry {
   _Entry.phone(GosuSalesCall c)
@@ -68,11 +113,24 @@ class _GosuCombinedReceptionScreenState
     extends ConsumerState<GosuCombinedReceptionScreen> {
   List<GosuSalesCall> _phone = [];
   List<GosuSite> _sites = [];
+
+  /// 금일 팔로우: 홈페이지 문의마다 그 기간의 일정 ('오늘 방문 14:00 · 12/9 통화').
+  Map<String, String> _siteNotes = const {};
+
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  bool _searching = false;
   bool _loading = true;
   bool _syncing = false;
   Object? _error;
   _Source _source = _Source.all;
   GosuSiteBucket? _bucket;
+
+  /// 홈페이지 문의 세부 필터 — 고르면 홈페이지 건만 보인다 (전화 접수에는 단계가 없음).
+  GosuStageKey? _stage;
+  _CallFilter? _call;
+
+  bool get _siteFilterOn => _stage != null || _call != null;
 
   /// null = 전체. 전화는 assigned_to, 홈페이지는 고수 '담당'.
   String? _assignee;
@@ -85,12 +143,86 @@ class _GosuCombinedReceptionScreenState
     ..._sites.map((s) => s.workerName),
   ]);
 
+  bool _hit(List<String?> fields) {
+    final q = _query.trim();
+    if (q.isEmpty) return true;
+    final digits = q.replaceAll(RegExp(r'\D'), '');
+    return fields.any((f) {
+      if (f == null || f.isEmpty) return false;
+      if (f.contains(q)) return true;
+      return digits.length >= 3 &&
+          f.replaceAll(RegExp(r'\D'), '').contains(digits);
+    });
+  }
+
   List<GosuSalesCall> get _phoneShown => _phone
-      .where((c) => gosuMatchesAssignee(c.assignedTo, _assignee))
+      .where(
+        (c) =>
+            gosuMatchesAssignee(c.assignedTo, _assignee) &&
+            _hit([
+              c.displayName,
+              c.customerPhone,
+              c.displayRegion,
+              c.inquiryContent,
+            ]),
+      )
       .toList();
   List<GosuSite> get _sitesShown => _sites
-      .where((s) => gosuMatchesAssignee(s.workerName, _assignee))
+      .where(
+        (s) =>
+            gosuMatchesAssignee(s.workerName, _assignee) &&
+            _hit([
+              s.customerName,
+              s.customerPhone,
+              s.area,
+              s.address,
+              s.requestText,
+            ]),
+      )
       .toList();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  /// 홈페이지 문의 — 종류별 조회. 금일 팔로우는 일정이 있는 건과 그 일정 설명.
+  Future<(List<GosuSite>, Map<String, String>)> _loadSites() async {
+    final repo = ref.read(gosuSitesRepositoryProvider);
+    final from = widget.fromYmd ?? todayYmdSeoul();
+    final to = widget.toYmdInclusive ?? from;
+    switch (widget.kind) {
+      case GosuCombinedKind.reception:
+        return (
+          await repo.fetchReceivedBetween(from, to),
+          const <String, String>{},
+        );
+      case GosuCombinedKind.updated:
+        return (
+          await repo.fetchUpdatedBetween(from, to),
+          const <String, String>{},
+        );
+      case GosuCombinedKind.awaiting:
+        return (await repo.fetchOpen(), const <String, String>{});
+      case GosuCombinedKind.follow:
+        final events = await loadGosuSiteEvents(repo, from, to);
+        final today = todayYmdSeoul();
+        final sites = <String, GosuSite>{};
+        final notes = <String, List<String>>{};
+        for (final e in events) {
+          sites[e.site.gosuId] = e.site;
+          final day = e.ymd == today ? '오늘' : formatSeoulDate(e.ymd);
+          notes
+              .putIfAbsent(e.site.gosuId, () => [])
+              .add('$day ${e.kind.label}${e.time == null ? '' : ' ${e.time}'}');
+        }
+        return (
+          sites.values.toList(),
+          {for (final n in notes.entries) n.key: n.value.join(' · ')},
+        );
+    }
+  }
 
   Future<void> _pickAssignee({bool force = true}) async {
     final counts = _assigneeCounts;
@@ -152,23 +284,21 @@ class _GosuCombinedReceptionScreenState
       });
     }
     try {
-      final results = await Future.wait([
-        ref
-            .read(gosuSalesCallsRepositoryProvider)
-            .fetchCallsPage(
-              mode: GosuListMode.dateRange,
-              fromYmd: widget.fromYmd,
-              toYmdInclusive: widget.toYmdInclusive,
-              limit: 1000,
-            ),
-        ref
-            .read(gosuSitesRepositoryProvider)
-            .fetchReceivedBetween(widget.fromYmd, widget.toYmdInclusive),
-      ]);
+      final sitesFuture = _loadSites();
+      final page = await ref
+          .read(gosuSalesCallsRepositoryProvider)
+          .fetchCallsPage(
+            mode: widget.kind.phoneMode,
+            fromYmd: widget.kind.ranged ? widget.fromYmd : null,
+            toYmdInclusive: widget.kind.ranged ? widget.toYmdInclusive : null,
+            limit: 1000,
+          );
+      final (sites, notes) = await sitesFuture;
       if (!mounted) return;
       setState(() {
-        _phone = (results[0] as GosuListPage).items;
-        _sites = results[1] as List<GosuSite>;
+        _phone = page.items;
+        _sites = sites;
+        _siteNotes = notes;
         _loading = false;
         _error = null;
       });
@@ -188,8 +318,16 @@ class _GosuCombinedReceptionScreenState
 
   /// 출처 필터만 적용한 전체 (상태 칩 건수용).
   List<_Entry> get _sourced => [
-    if (_source != _Source.homepage) ..._phoneShown.map(_Entry.phone),
-    if (_source != _Source.phone) ..._sitesShown.map(_Entry.site),
+    if (_source != _Source.homepage && !_siteFilterOn)
+      ..._phoneShown.map(_Entry.phone),
+    if (_source != _Source.phone)
+      ..._sitesShown
+          .where(
+            (s) =>
+                (_stage == null || gosuStageFor(s)?.key == _stage) &&
+                (_call == null || _call!.matches(s)),
+          )
+          .map(_Entry.site),
   ];
 
   /// 접수중 → 접수완료 → 취소·종료, 같은 묶음은 최근 접수가 위.
@@ -235,8 +373,10 @@ class _GosuCombinedReceptionScreenState
     final entries = _entries;
     final phone = _phoneShown;
     final sites = _sitesShown;
-    final range = widget.fromYmd == widget.toYmdInclusive
-        ? widget.fromYmd
+    final range = !widget.kind.ranged || widget.fromYmd == null
+        ? '종료 전'
+        : widget.fromYmd == widget.toYmdInclusive
+        ? widget.fromYmd!
         : '${widget.fromYmd} ~ ${widget.toYmdInclusive}';
 
     return Scaffold(
@@ -245,6 +385,19 @@ class _GosuCombinedReceptionScreenState
         backgroundColor: accent,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            tooltip: '검색',
+            onPressed: () => setState(() {
+              _searching = !_searching;
+              if (!_searching) {
+                _searchCtrl.clear();
+                _query = '';
+              }
+            }),
+            icon: Icon(
+              _searching ? Icons.search_off_rounded : Icons.search_rounded,
+            ),
+          ),
           IconButton(
             tooltip: '고수에서 새로고침',
             onPressed: _syncing ? null : _syncNow,
@@ -262,7 +415,7 @@ class _GosuCombinedReceptionScreenState
         ],
       ),
       body: _loading
-          ? const AppLoading(message: '접수를 불러오는 중…')
+          ? AppLoading(message: '${widget.kind.noun} 목록을 불러오는 중…')
           : _error != null
           ? AppErrorState(message: koreanErrorMessage(_error!), onRetry: _load)
           : RefreshIndicator(
@@ -270,6 +423,22 @@ class _GosuCombinedReceptionScreenState
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
                 children: [
+                  if (_searching) ...[
+                    TextField(
+                      controller: _searchCtrl,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        hintText: '고객명·전화·지역 검색',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   if (_useAssignee) ...[
                     GosuAssigneeChip(
                       assignee: _assignee ?? kGosuAllAssignees,
@@ -280,44 +449,24 @@ class _GosuCombinedReceptionScreenState
                   ],
                   Text(
                     '$range · 전화 ${phone.length} · 홈페이지 ${sites.length}'
-                    '${sites.isEmpty ? '' : ' (${GosuSiteBucket.values.map((b) => '${gosuSiteBucketLabel(b)} ${sites.where((x) => gosuSiteBucket(x) == b).length}').join(' · ')})'}'
                     '${_syncing ? ' · 고수에서 가져오는 중…' : ''}',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final (s, label) in [
-                        (_Source.all, '전체 ${phone.length + sites.length}'),
-                        (_Source.phone, '전화 ${phone.length}'),
-                        (_Source.homepage, '홈페이지 ${sites.length}'),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: _source == s,
-                          onSelected: (_) => setState(() => _source = s),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  GosuSiteBucketChips(
-                    counts: gosuBucketCounts(_sourced.map((e) => e.bucket)),
-                    selected: _bucket,
-                    labelOf: _bucketLabel,
-                    onSelected: (b) => setState(() => _bucket = b),
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
+                  _filterPanel(scheme, accent, phone, sites),
+                  const SizedBox(height: 4),
                   if (entries.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 48),
                       child: AppEmpty(
-                        message: _assignee == null
-                            ? '접수가 없습니다.'
-                            : '$_assignee 담당 접수가 없습니다.',
+                        message: _query.trim().isNotEmpty
+                            ? '검색 결과가 없습니다.'
+                            : _assignee == null
+                            ? '${widget.kind.noun} 건이 없습니다.'
+                            : '$_assignee 담당 ${widget.kind.noun} 건이 없습니다.',
                       ),
                     ),
                   for (final (i, e) in entries.indexed) ...[
@@ -333,6 +482,7 @@ class _GosuCombinedReceptionScreenState
                       GosuSiteCard(
                         site: e.site!,
                         showSource: true,
+                        scheduleNote: _siteNotes[e.site!.gosuId],
                         onTap: () => _open(e),
                       )
                     else
@@ -342,6 +492,232 @@ class _GosuCombinedReceptionScreenState
                 ],
               ),
             ),
+    );
+  }
+
+  /// 한 줄짜리 작은 필터 칩 (건수 포함). 0건은 흐리게.
+  Widget _pill({
+    required ColorScheme scheme,
+    required String label,
+    required int count,
+    required bool selected,
+    required Color color,
+    required VoidCallback onTap,
+    String? tooltip,
+  }) {
+    final dim = count == 0 && !selected;
+    final chip = Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Material(
+        color: selected ? color : color.withValues(alpha: dim ? 0.04 : 0.10),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: label),
+                  TextSpan(
+                    text: ' $count',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ],
+              ),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: selected
+                    ? Colors.white
+                    : dim
+                    ? scheme.onSurfaceVariant.withValues(alpha: 0.5)
+                    : color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return tooltip == null ? chip : Tooltip(message: tooltip, child: chip);
+  }
+
+  /// 왼쪽 이름표 + 옆으로 넘기는 한 줄.
+  Widget _filterRow(ColorScheme scheme, String label, List<Widget> chips) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: chips),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 출처 · 상태 · 단계를 줄마다 한 줄로. 단계는 홈페이지 건이 보일 때만
+  /// (고수팔로우 웹 '오늘 접수'의 통화 기록 없음 · 진행 단계 ①~⑪).
+  Widget _filterPanel(
+    ColorScheme scheme,
+    Color accent,
+    List<GosuSalesCall> phone,
+    List<GosuSite> sites,
+  ) {
+    final neutral = scheme.onSurfaceVariant;
+    final bucketCounts = gosuBucketCounts(_sourced.map((e) => e.bucket));
+    // 세부 = 고른 상태 안의 홈페이지 진행 단계. 상태 칩과 똑같은 ①접수중·취소는 뺀다.
+    final inBucket = sites
+        .where((s) => _bucket == null || gosuSiteBucket(s) == _bucket)
+        .toList();
+    final stageCounts = <GosuStageKey, int>{};
+    for (final s in inBucket) {
+      final k = gosuStageFor(s)?.key;
+      if (k == null || _sameAsStatus.contains(k)) continue;
+      stageCounts[k] = (stageCounts[k] ?? 0) + 1;
+    }
+    final noCall = inBucket.where(_CallFilter.noCall.matches).length;
+    final showStages =
+        _source != _Source.phone &&
+        (stageCounts.isNotEmpty || noCall > 0 || _siteFilterOn);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 5, 4, 5),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          _filterRow(scheme, '출처', [
+            for (final (src, label, n) in [
+              (_Source.all, '전체', phone.length + sites.length),
+              (_Source.phone, '전화', phone.length),
+              (_Source.homepage, '홈페이지', sites.length),
+            ])
+              _pill(
+                scheme: scheme,
+                label: label,
+                count: n,
+                selected: _source == src,
+                color: accent,
+                onTap: () => setState(() {
+                  _source = src;
+                  if (src == _Source.phone) {
+                    _stage = null;
+                    _call = null;
+                  }
+                }),
+              ),
+          ]),
+          _filterRow(scheme, '상태', [
+            _pill(
+              scheme: scheme,
+              label: '전체',
+              count: bucketCounts.values.fold(0, (a, b) => a + b),
+              selected: _bucket == null,
+              color: neutral,
+              onTap: () => setState(() {
+                _bucket = null;
+                _stage = null;
+                _call = null;
+              }),
+            ),
+            for (final b in GosuSiteBucket.values)
+              _pill(
+                scheme: scheme,
+                label: _bucketLabel(b),
+                count: bucketCounts[b] ?? 0,
+                selected: _bucket == b,
+                color: gosuBucketColor(scheme, b),
+                // 상태를 바꾸면 그 상태에 없는 세부 선택은 푼다.
+                onTap: () => setState(() {
+                  _bucket = _bucket == b ? null : b;
+                  _stage = null;
+                  _call = null;
+                }),
+              ),
+          ]),
+          if (showStages)
+            _filterRow(scheme, '세부', [
+              if (noCall > 0 || _call == _CallFilter.noCall)
+                _pill(
+                  scheme: scheme,
+                  label: '통화 없음',
+                  count: noCall,
+                  selected: _call == _CallFilter.noCall,
+                  color: const Color(0xFFDC2626),
+                  tooltip: '접수중인데 통화 기록이 하나도 없는 건',
+                  onTap: () => setState(
+                    () => _call = _call == _CallFilter.noCall
+                        ? null
+                        : _CallFilter.noCall,
+                  ),
+                ),
+              for (final st in kGosuStages)
+                if ((stageCounts[st.key] ?? 0) > 0 || _stage == st.key)
+                  _pill(
+                    scheme: scheme,
+                    label: st.numbered,
+                    count: stageCounts[st.key] ?? 0,
+                    selected: _stage == st.key,
+                    color: st.key == GosuStageKey.canceled
+                        ? scheme.error
+                        : scheme.tertiary,
+                    tooltip: st.desc,
+                    onTap: () => setState(
+                      () => _stage = _stage == st.key ? null : st.key,
+                    ),
+                  ),
+            ]),
+          if (_siteFilterOn)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '홈페이지 건만 보는 중 (전화 접수 숨김)',
+                      style: TextStyle(fontSize: 11.5, color: neutral),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => setState(() {
+                      _stage = null;
+                      _call = null;
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Text(
+                        '세부 해제',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -123,6 +123,57 @@ class GosuSitesRepository {
         .lt('received_at', seoulDayEndExclusiveUtcIso(toYmdInclusive));
   }
 
+  /// [fromYmd, toYmdInclusive] 에 앱 기록(통화·방문 결과 등)이 있었거나 고수에서 바뀐 건.
+  String _updatedOr(String fromYmd, String toYmdInclusive) {
+    final a = seoulDayStartUtcIso(fromYmd);
+    final b = seoulDayEndExclusiveUtcIso(toYmdInclusive);
+    return 'and(last_followup_at.gte.$a,last_followup_at.lt.$b),'
+        'and(gosu_updated_at.gte.$a,gosu_updated_at.lt.$b)';
+  }
+
+  /// 기간 업데이트 — 앱 기록이 있었거나 고수 상태가 바뀐 건 (금일 업데이트의 홈페이지 몫).
+  Future<List<GosuSite>> fetchUpdatedBetween(
+    String fromYmd,
+    String toYmdInclusive,
+  ) async {
+    final res = await _client
+        .from(_board)
+        .select()
+        .or(_updatedOr(fromYmd, toYmdInclusive))
+        .order('received_at', ascending: false)
+        .limit(2000);
+    return _sites(res);
+  }
+
+  Future<int> countUpdatedBetween(String fromYmd, String toYmdInclusive) {
+    return _client
+        .from(_board)
+        .count(CountOption.exact)
+        .or(_updatedOr(fromYmd, toYmdInclusive));
+  }
+
+  static const String _closedStatuses = '("$kGosuSiteCanceled","설치완료")';
+
+  /// 종료 전 (취소·설치완료 제외, 최근 180일) — 팔로업중의 홈페이지 몫.
+  Future<List<GosuSite>> fetchOpen() async {
+    final res = await _client
+        .from(_board)
+        .select()
+        .not('worker_status', 'in', _closedStatuses)
+        .gte('received_at', _boardSinceIso())
+        .order('received_at', ascending: false)
+        .limit(2000);
+    return _sites(res);
+  }
+
+  Future<int> countOpen() {
+    return _client
+        .from(_board)
+        .count(CountOption.exact)
+        .not('worker_status', 'in', _closedStatuses)
+        .gte('received_at', _boardSinceIso());
+  }
+
   // ---- 고수 사이트 동기화 (coad-gosu-followup POST /api/sync) ----
 
   /// 마지막 동기화가 이보다 오래되면 화면을 열 때 자동으로 동기화한다 (웹과 같은 15분).
