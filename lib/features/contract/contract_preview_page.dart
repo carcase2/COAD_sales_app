@@ -94,7 +94,9 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
       await action(await _buildPdf());
     } catch (e) {
       if (mounted) {
-        _snack('PDF를 만들지 못했습니다: ${e.toString().replaceFirst('Exception: ', '')}');
+        _snack(
+          'PDF를 만들지 못했습니다: ${e.toString().replaceFirst('Exception: ', '')}',
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -125,19 +127,21 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final base = TextStyle(
-      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-      fontFamilyFallback: Theme.of(
-        context,
-      ).textTheme.bodyMedium?.fontFamilyFallback,
-      color: _ink,
-      height: 1.4,
-      fontSize: 9.5,
+    // 화면에 그릴 때와 쪽 나눌 때 같은 글꼴·줄 간격·언어로 재야 넘치지 않는다
+    final base = DefaultTextStyle.of(context).style.merge(
+      const TextStyle(
+        color: _ink,
+        height: 1.4,
+        fontSize: 9.5,
+        letterSpacing: 0,
+        wordSpacing: 0,
+      ),
     );
+    final locale = Localizations.maybeLocaleOf(context);
     final terms = _terms;
     final termPages = terms == null || terms.articles.isEmpty
         ? const <List<_TermsBlock>>[]
-        : _paginateTerms(terms.articles, base);
+        : _paginateTerms(terms.articles, base, locale);
     final pages = <Widget>[
       _ContractFirstPage(data: _data, base: base),
       for (var i = 0; i < termPages.length; i++)
@@ -276,11 +280,10 @@ class _ContractFirstPage extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 1),
       child: Text(v.isEmpty ? ' ' : v, style: base),
     );
-    Widget para(String text, {double indent = 14, TextStyle? style}) =>
-        Padding(
-          padding: EdgeInsets.only(left: indent, bottom: 4),
-          child: Text(text, style: style ?? small),
-        );
+    Widget para(String text, {double indent = 14, TextStyle? style}) => Padding(
+      padding: EdgeInsets.only(left: indent, bottom: 4),
+      child: Text(text, style: style ?? small),
+    );
 
     TableRow payRow(List<String> c, {bool head = false}) => TableRow(
       decoration: head ? const BoxDecoration(color: Color(0xFFEFEFEF)) : null,
@@ -560,11 +563,12 @@ TextSpan _termsSpan(_TermsBlock b, TextStyle base) => TextSpan(
   ],
 );
 
-double _measure(_TermsBlock b, TextStyle base) {
+double _measure(_TermsBlock b, TextStyle base, Locale? locale) {
   final tp = TextPainter(
     text: _termsSpan(b, base),
     textDirection: TextDirection.ltr,
     textScaler: TextScaler.noScaling,
+    locale: locale,
   )..layout(maxWidth: _pageW - _marginX * 2);
   final h = tp.height;
   tp.dispose();
@@ -575,13 +579,16 @@ double _measure(_TermsBlock b, TextStyle base) {
 List<List<_TermsBlock>> _paginateTerms(
   List<ContractTermsArticle> articles,
   TextStyle base,
+  Locale? locale,
 ) {
-  const full = _pageH - _marginTop - _marginBottom;
+  // 재는 값과 그린 값이 조금 달라도 넘치지 않게 여유를 둔다
+  const full = (_pageH - _marginTop - _marginBottom) * 0.96;
+  double measure(_TermsBlock b) => _measure(b, base, locale);
   final pages = <List<_TermsBlock>>[[]];
   var used = _termsTitleH;
 
   void place(_TermsBlock b) {
-    final h = _measure(b, base);
+    final h = measure(b);
     final cap = pages.length == 1 ? full - _termsTitleH : full;
     if (pages.last.isNotEmpty && used + h > (pages.length == 1 ? full : cap)) {
       pages.add([]);
@@ -593,7 +600,7 @@ List<List<_TermsBlock>> _paginateTerms(
 
   for (final a in articles) {
     final whole = _TermsBlock(a.title, a.body);
-    if (_measure(whole, base) <= full - _termsTitleH) {
+    if (measure(whole) <= full - _termsTitleH) {
       place(whole);
       continue;
     }
@@ -603,7 +610,7 @@ List<List<_TermsBlock>> _paginateTerms(
     String? title = a.title;
     for (final line in lines) {
       final next = _TermsBlock(title, [...chunk, line].join('\n'));
-      if (chunk.isNotEmpty && _measure(next, base) > full - _termsTitleH) {
+      if (chunk.isNotEmpty && measure(next) > full - _termsTitleH) {
         place(_TermsBlock(title, chunk.join('\n')));
         title = null;
         chunk = [line];
@@ -642,30 +649,40 @@ class _TermsPage extends StatelessWidget {
             _marginX,
             _marginBottom,
           ),
-          child: ClipRect(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (first)
-                  SizedBox(
-                    height: _termsTitleH,
-                    width: double.infinity,
-                    child: Text(
-                      '자동문 공사계약 일반조건',
-                      textAlign: TextAlign.center,
-                      style: base.copyWith(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
+          // 그래도 길면 넘치지 않고 쪽 안으로 살짝 줄인다
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: _pageW - _marginX * 2,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (first)
+                    SizedBox(
+                      height: _termsTitleH,
+                      width: double.infinity,
+                      child: Text(
+                        '자동문 공사계약 일반조건',
+                        textAlign: TextAlign.center,
+                        style: base.copyWith(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ),
-                  ),
-                for (final b in blocks)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: _blockGap),
-                    child: Text.rich(_termsSpan(b, base)),
-                  ),
-              ],
+                  for (final b in blocks)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: _blockGap),
+                      child: Text.rich(
+                        _termsSpan(b, base),
+                        locale: Localizations.maybeLocaleOf(context),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
