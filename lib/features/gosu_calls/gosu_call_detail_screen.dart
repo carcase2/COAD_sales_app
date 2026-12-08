@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coad_customer_calls/core/constants/gosu_appsheet.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
+import 'package:coad_customer_calls/core/utils/gosu_permissions.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
 import 'package:coad_customer_calls/core/utils/phone_validation.dart';
@@ -366,6 +367,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
   Future<void> _delete() async {
     final row = _row;
     if (row == null || _deleting || _saving) return;
+    if (!canDeleteGosuCall(ref.read(authControllerProvider), row)) return;
     final count = row.callHistory.length;
     // 상세를 아직 못 받았으면 이력 건수를 모르므로 건수 없이 안내한다.
     final warning = count > 0
@@ -881,20 +883,23 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
                   onPressed: _deleting ? null : _enterEdit,
                   icon: const Icon(Icons.edit_outlined),
                 ),
-                IconButton(
-                  tooltip: '삭제',
-                  onPressed: _deleting ? null : _delete,
-                  icon: _deleting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.delete_outline_rounded),
-                ),
+                // 삭제는 관리자·접수자·담당자에게만 보인다.
+                if (_row != null &&
+                    canDeleteGosuCall(ref.watch(authControllerProvider), _row!))
+                  IconButton(
+                    tooltip: '삭제',
+                    onPressed: _deleting ? null : _delete,
+                    icon: _deleting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.delete_outline_rounded),
+                  ),
               ],
             ],
           ],
