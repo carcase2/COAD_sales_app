@@ -47,23 +47,93 @@ class GosuStage {
   String get numbered => no == 0 ? label : '${gosuStageNo(no)} $label';
 }
 
-const List<String> _no = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪'];
+const List<String> _no = [
+  '',
+  '①',
+  '②',
+  '③',
+  '④',
+  '⑤',
+  '⑥',
+  '⑦',
+  '⑧',
+  '⑨',
+  '⑩',
+  '⑪',
+];
 String gosuStageNo(int n) => n >= 0 && n < _no.length ? _no[n] : '';
 
 const List<GosuStage> kGosuStages = [
-  GosuStage(GosuStageKey.receiving, 1, '접수중', ['접수중'], '고객 신청 · 통화해서 방문일을 잡아야 하는 건'),
-  GosuStage(GosuStageKey.visitset, 2, '방문 확정(앱)', [], "이 앱에 '방문일 확정' 기록 · 고수에 방문일 등록 전"),
-  GosuStage(GosuStageKey.accepted, 3, '접수완료(고수)', ['접수완료'], "방문 확정을 고수에 등록함 (고수 상태 '접수완료') · 방문 전"),
-  GosuStage(GosuStageKey.checksheet, 4, '체크시트 미제출', ['체크시트 미제출'], '방문일 지남 · 체크시트를 아직 안 올림'),
-  GosuStage(GosuStageKey.bidding, 5, '입찰진행중', [], '체크시트 제출(고수 실측완료) · 업체 입찰 중 · 견적 아직 없음'),
-  GosuStage(GosuStageKey.quoted, 6, '견적 도착', [], '견적이 들어옴 · 고객 선택 대기 (고수 실측완료)'),
-  GosuStage(GosuStageKey.contractwait, 7, '계약금대기', ['계약대기'], '견적 선택 · 계약금 입금 전'),
-  GosuStage(GosuStageKey.contracted, 8, '계약완료', ['계약완료'], '계약금 입금됨 · 설치일 아직 없음'),
-  GosuStage(GosuStageKey.installwait, 9, '설치 대기', [], '설치일 잡힘 · 시공 기다림 (고수 계약완료 · 시공 준비)'),
-  GosuStage(GosuStageKey.balance, 10, '설치완료·잔금 대기', ['잔금결제대기', '잔금결제 대기'], "설치 끝 · 잔금 미결제 (고수 '잔금결제대기')"),
-  GosuStage(GosuStageKey.installed, 11, '완료(잔금까지)', ['설치완료'], "설치·잔금까지 끝난 건 (고수 '설치완료')", closed: true),
-  GosuStage(GosuStageKey.bidfail, 0, '입찰실패', [], '입찰 마감 · 견적 없음 또는 고객 미선택 (고수 실측완료)'),
-  GosuStage(GosuStageKey.canceled, 0, '취소', ['취소'], '어느 단계에서든 · 방문 전·체크시트 전·체크시트 후·계약 후', closed: true),
+  GosuStage(GosuStageKey.receiving, 1, '접수중', [
+    '접수중',
+  ], '고객 신청 · 통화해서 방문일을 잡아야 하는 건'),
+  GosuStage(
+    GosuStageKey.visitset,
+    2,
+    '방문 확정(앱)',
+    [],
+    "이 앱에 '방문일 확정' 기록 · 고수에 방문일 등록 전",
+  ),
+  GosuStage(GosuStageKey.accepted, 3, '접수완료(고수)', [
+    '접수완료',
+  ], "방문 확정을 고수에 등록함 (고수 상태 '접수완료') · 방문 전"),
+  GosuStage(GosuStageKey.checksheet, 4, '체크시트 미제출', [
+    '체크시트 미제출',
+  ], '방문일 지남 · 체크시트를 아직 안 올림'),
+  GosuStage(
+    GosuStageKey.bidding,
+    5,
+    '입찰진행중',
+    [],
+    '체크시트 제출(고수 실측완료) · 업체 입찰 중 · 견적 아직 없음',
+  ),
+  GosuStage(
+    GosuStageKey.quoted,
+    6,
+    '견적 도착',
+    [],
+    '견적이 들어옴 · 고객 선택 대기 (고수 실측완료)',
+  ),
+  GosuStage(GosuStageKey.contractwait, 7, '계약금대기', [
+    '계약대기',
+  ], '견적 선택 · 계약금 입금 전'),
+  GosuStage(GosuStageKey.contracted, 8, '계약완료', [
+    '계약완료',
+  ], '계약금 입금됨 · 설치일 아직 없음'),
+  GosuStage(
+    GosuStageKey.installwait,
+    9,
+    '설치 대기',
+    [],
+    '설치일 잡힘 · 시공 기다림 (고수 계약완료 · 시공 준비)',
+  ),
+  GosuStage(GosuStageKey.balance, 10, '설치완료·잔금 대기', [
+    '잔금결제대기',
+    '잔금결제 대기',
+  ], "설치 끝 · 잔금 미결제 (고수 '잔금결제대기')"),
+  GosuStage(
+    GosuStageKey.installed,
+    11,
+    '완료(잔금까지)',
+    ['설치완료'],
+    "설치·잔금까지 끝난 건 (고수 '설치완료')",
+    closed: true,
+  ),
+  GosuStage(
+    GosuStageKey.bidfail,
+    0,
+    '입찰실패',
+    [],
+    '입찰 마감 · 견적 없음 또는 고객 미선택 (고수 실측완료)',
+  ),
+  GosuStage(
+    GosuStageKey.canceled,
+    0,
+    '취소',
+    ['취소'],
+    '어느 단계에서든 · 방문 전·체크시트 전·체크시트 후·계약 후',
+    closed: true,
+  ),
 ];
 
 GosuStage _byKey(GosuStageKey k) => kGosuStages.firstWhere((s) => s.key == k);
@@ -148,6 +218,21 @@ String? gosuStageCallFor(GosuStageCallKind k, GosuSite s) {
   return parseGosuStageCall(k, s.lastResult);
 }
 
+/// 적어 둔 「다음 통화 예정일」이 지금 단계에서도 할 일인가.
+/// 접수중일 때 적은 예정일은 고수에서 다음 단계로 넘어가도 그대로 남는다. 계약 이후처럼
+/// 통화를 기록할 수 없는 단계에서는 지울 방법이 없어 「지난 통화」로 계속 보였다.
+/// 접수중이거나, ⑥견적 도착·⑦계약금대기에 들어온 뒤 남긴 확인 통화의 예정일만 센다.
+bool gosuNextCallPending(GosuSite s) {
+  if ((s.lastNextActionAt ?? '').length < 10) return false;
+  if (s.workerStatus == kGosuSiteReceiving) return true;
+  return switch (gosuStageFor(s)?.key) {
+    GosuStageKey.quoted => gosuStageCallFor(GosuStageCallKind.quote, s) != null,
+    GosuStageKey.contractwait =>
+      gosuStageCallFor(GosuStageCallKind.deposit, s) != null,
+    _ => false,
+  };
+}
+
 String? _stageCallLabel(GosuStageCallKind k, GosuSite s) {
   final r = gosuStageCallFor(k, s);
   return r == null ? null : '${kGosuStageCalls[k]!.stage}: $r';
@@ -194,8 +279,7 @@ String gosuSubStage(GosuSite s, {DateTime? now}) {
     case GosuStageKey.bidding:
       return '입찰진행중';
     case GosuStageKey.quoted:
-      return _stageCallLabel(GosuStageCallKind.quote, s) ??
-          '견적 도착 · 고객 선택 대기';
+      return _stageCallLabel(GosuStageCallKind.quote, s) ?? '견적 도착 · 고객 선택 대기';
     case GosuStageKey.bidfail:
       return c == '3001' ? '입찰실패 (견적 왔는데 미선택)' : '입찰실패 (견적 없음)';
     case GosuStageKey.contractwait:
@@ -244,7 +328,8 @@ String? gosuStageDetail(GosuSite s) {
 /// ①구간(접수 → 체크시트 전)에서 접수 후 30일이 넘은 건 — '정리 대상'으로 따로 본다
 bool gosuIsLongPending(GosuSite s, {DateTime? now}) {
   final k = gosuStageFor(s)?.key;
-  final phase1 = k == GosuStageKey.receiving ||
+  final phase1 =
+      k == GosuStageKey.receiving ||
       k == GosuStageKey.visitset ||
       k == GosuStageKey.accepted ||
       k == GosuStageKey.checksheet;

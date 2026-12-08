@@ -83,9 +83,7 @@ void main() {
         _site('i1', '계약완료', installed: DateTime.utc(2026, 12, 10)),
         _site('i2', '실측완료', installed: DateTime.utc(2026, 12, 10)),
       ],
-      measures: [
-        _site('m1', '잔금결제대기', measured: DateTime.utc(2026, 12, 11)),
-      ],
+      measures: [_site('m1', '잔금결제대기', measured: DateTime.utc(2026, 12, 11))],
       tentatives: [
         _site('t1', '계약완료', tentative: '2026-12-12'),
         _site(
@@ -96,10 +94,11 @@ void main() {
         ),
       ],
     );
-    expect(
-      ev.map((e) => '${e.kind.name}:${e.site.gosuId}').toList(),
-      ['install:i1', 'measure:m1', 'tentative:t1'],
-    );
+    expect(ev.map((e) => '${e.kind.name}:${e.site.gosuId}').toList(), [
+      'install:i1',
+      'measure:m1',
+      'tentative:t1',
+    ]);
   });
 
   test('통화: 설치완료는 빼고, 기간 밖은 뺀다', () {
@@ -111,6 +110,20 @@ void main() {
       ],
     );
     expect(ev.map((e) => e.site.gosuId), ['c1']);
+  });
+
+  test('통화: 접수중에 적은 예정일은 다음 단계로 넘어가면 뺀다', () {
+    // 한스바이브·배정운 건: 접수중에 「2차 통화 12/3」을 적고 계약까지 끝났는데
+    // 홈 오늘 조치에 「지난 통화」로 계속 남았다.
+    final ev = _build(
+      nextCalls: [
+        _site('still', '접수중', nextAt: '2026-12-03'),
+        _site('accepted', '접수완료', nextAt: '2026-12-03'),
+        _site('contracted', '계약완료', nextAt: '2026-12-03'),
+        _site('balance', '잔금결제대기', nextAt: '2026-12-03'),
+      ],
+    );
+    expect(ev.map((e) => e.site.gosuId), ['still']);
   });
 
   test('오늘 조치: 오늘 일정 전부 + 지난 통화만', () {
