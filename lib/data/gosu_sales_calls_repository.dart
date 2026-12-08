@@ -4,6 +4,7 @@ import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/phone_validation.dart';
 import 'package:coad_customer_calls/models/gosu_sales_call.dart';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum GosuListMode {
@@ -77,17 +78,26 @@ class GosuSalesCallsRepository {
   }
 
   /// 미종료 건. 팔로업중 = 종료 전 전체, 기존진행중 = 1차 이후.
+  /// 서버는 한 번에 1000건까지만 돌려준다 — 그 이상은 나눠 받아야 조용히 잘리지 않는다.
   Future<List<GosuSalesCall>> _fetchOpenCalls({int limit = 4000}) async {
-    final res = await _client
-        .from('gosu_sales_calls')
-        .select(_listSelect)
-        .or('follow_up.is.null,follow_up.neq.$kGosuProgressClosed')
-        .order('created_at', ascending: false)
-        .limit(limit);
-    return res
-        .whereType<Map>()
-        .map((e) => GosuSalesCall.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+    const page = 1000;
+    final out = <GosuSalesCall>[];
+    while (out.length < limit) {
+      final res = await _client
+          .from('gosu_sales_calls')
+          .select(_listSelect)
+          .or('follow_up.is.null,follow_up.neq.$kGosuProgressClosed')
+          .order('created_at', ascending: false)
+          .order('id')
+          .range(out.length, out.length + page - 1);
+      out.addAll(
+        res.whereType<Map>().map(
+          (e) => GosuSalesCall.fromJson(Map<String, dynamic>.from(e)),
+        ),
+      );
+      if (res.length < page) break;
+    }
+    return out;
   }
 
   PostgrestFilterBuilder<int> _countQuery() =>
@@ -488,15 +498,33 @@ class GosuSalesCallsRepository {
     });
   }
 
+  /// 서버 함수가 DB 에서 거절·실패했는지 (함수 없음 포함). 서버 함수는 한 트랜잭션이라
+  /// 실패하면 아무것도 남지 않으므로, 이때는 예전 방식으로 다시 시도해도 중복이 생기지 않는다.
+  /// 네트워크 오류(응답 자체가 없음)는 여기에 해당하지 않는다.
+  bool _rpcMissing(Object e) {
+    if (e is! PostgrestException) return false;
+    debugPrint('gosu rpc 실패, 예전 방식으로 저장: ${e.code} ${e.message}');
+    return true;
+  }
+
+  /// 접수와 팔로업 이력을 한 트랜잭션으로 지운다 (gosu_delete_call).
   Future<void> deleteCall(String id) async {
     try {
+      try {
+        await _client.rpc('gosu_delete_call', params: {'p_call_id': id});
+        return;
+      } catch (e) {
+        if (!_rpcMissing(e)) rethrow;
+      }
+      // 서버 함수를 못 쓰면 예전처럼 두 번에 나눠 지운다.
       await _client
           .from('gosu_call_history')
           .delete()
           .eq('gosu_sales_call_id', id);
       await _client.from('gosu_sales_calls').delete().eq('id', id);
     } catch (e) {
-      throw ApiException('삭제에 실패했습니다. $e');
+      debugPrint('gosu deleteCall 실패: $e');
+      throw ApiException('삭제에 실패했습니다. 네트워크를 확인하고 다시 시도해 주세요.');
     }
   }
 
@@ -516,17 +544,38 @@ class GosuSalesCallsRepository {
     if (error != null) throw ApiException(error);
 
     try {
-      final call = await fetchById(callId);
-      final nextStage = getNextGosuFollowUpStage(
-        call.callHistory.length,
-        call.callStage,
-      );
       final parts = seoulNowCallDateTimeParts();
       final scheduled = followResult == kGosuProgressOpen
           ? (nextScheduledDate?.trim().isEmpty == true
                 ? null
                 : nextScheduledDate!.trim())
           : null;
+
+      // 이력 추가 + 본건 갱신을 서버에서 한 번에 (차수도 서버가 센다).
+      try {
+        await _client.rpc(
+          'gosu_save_follow_up',
+          params: {
+            'p_call_id': callId,
+            'p_content': consultationContent.trim(),
+            'p_result': followResult,
+            'p_next_date': scheduled,
+            'p_created_by': createdBy,
+            'p_call_date': parts.ymd,
+            'p_call_time': parts.hms,
+          },
+        );
+        return fetchById(callId);
+      } catch (e) {
+        if (!_rpcMissing(e)) rethrow;
+      }
+
+      // 서버 함수를 못 쓰면 예전처럼 두 번에 나눠 저장한다.
+      final call = await fetchById(callId);
+      final nextStage = getNextGosuFollowUpStage(
+        call.callHistory.length,
+        call.callStage,
+      );
 
       await _client.from('gosu_call_history').insert({
         'gosu_sales_call_id': callId,
@@ -552,7 +601,8 @@ class GosuSalesCallsRepository {
       return fetchById(callId);
     } catch (e) {
       if (e is ApiException) rethrow;
-      throw ApiException('팔로업 저장에 실패했습니다. $e');
+      debugPrint('gosu saveFollowUp 실패: $e');
+      throw ApiException('팔로업 저장에 실패했습니다. 네트워크를 확인하고 다시 시도해 주세요.');
     }
   }
 }

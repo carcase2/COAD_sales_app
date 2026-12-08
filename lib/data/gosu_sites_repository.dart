@@ -63,6 +63,22 @@ class GosuSitesRepository {
       .subtract(const Duration(days: boardDays))
       .toIso8601String();
 
+  /// 서버는 한 번에 1000건까지만 돌려준다 (limit 를 더 크게 줘도 잘린다).
+  /// 1000건씩 나눠 끝까지 받는다. [maxRows] 는 혹시 모를 폭주 방지.
+  Future<List<GosuSite>> _fetchAll(
+    Future<List<dynamic>> Function(int from, int to) page, {
+    int maxRows = 5000,
+  }) async {
+    const size = 1000;
+    final out = <GosuSite>[];
+    while (out.length < maxRows) {
+      final res = await page(out.length, out.length + size - 1);
+      out.addAll(_sites(res));
+      if (res.length < size) break;
+    }
+    return out;
+  }
+
   List<GosuSite> _sites(List<dynamic> rows) => rows
       .whereType<Map>()
       .map((e) => GosuSite.fromJson(Map<String, dynamic>.from(e)))
@@ -70,31 +86,35 @@ class GosuSitesRepository {
 
   /// 접수중 (최근 180일). 최신 접수가 위.
   Future<List<GosuSite>> fetchReceiving() async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .eq('worker_status', kGosuSiteReceiving)
-        .gte('received_at', _boardSinceIso())
-        .order('received_at', ascending: false)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .eq('worker_status', kGosuSiteReceiving)
+          .gte('received_at', _boardSinceIso())
+          .order('received_at', ascending: false)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   /// 진행 중 (접수중·설치완료·취소를 뺀 고수 상태, 최근 180일) + 앱에 '방문일 확정'을 적은 접수중(②).
   /// 단계(①~⑪)는 [gosuStageFor] 로 나눈다.
   Future<List<GosuSite>> fetchInProgress() async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .not(
-          'worker_status',
-          'in',
-          '("$kGosuSiteReceiving","$kGosuSiteCanceled","설치완료")',
-        )
-        .gte('received_at', _boardSinceIso())
-        .order('received_at', ascending: false)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .not(
+            'worker_status',
+            'in',
+            '("$kGosuSiteReceiving","$kGosuSiteCanceled","설치완료")',
+          )
+          .gte('received_at', _boardSinceIso())
+          .order('received_at', ascending: false)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   /// 하루(한국 날짜)에 들어온 건 — 상태 무관.
@@ -106,14 +126,16 @@ class GosuSitesRepository {
     String fromYmd,
     String toYmdInclusive,
   ) async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .gte('received_at', seoulDayStartUtcIso(fromYmd))
-        .lt('received_at', seoulDayEndExclusiveUtcIso(toYmdInclusive))
-        .order('received_at', ascending: false)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .gte('received_at', seoulDayStartUtcIso(fromYmd))
+          .lt('received_at', seoulDayEndExclusiveUtcIso(toYmdInclusive))
+          .order('received_at', ascending: false)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   /// 기간 접수 건수 (금일 접수 타일의 홈페이지 몫).
@@ -138,13 +160,15 @@ class GosuSitesRepository {
     String fromYmd,
     String toYmdInclusive,
   ) async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .or(_updatedOr(fromYmd, toYmdInclusive))
-        .order('received_at', ascending: false)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .or(_updatedOr(fromYmd, toYmdInclusive))
+          .order('received_at', ascending: false)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   Future<int> countUpdatedBetween(String fromYmd, String toYmdInclusive) {
@@ -158,14 +182,16 @@ class GosuSitesRepository {
 
   /// 종료 전 (취소·설치완료 제외, 최근 180일) — 팔로업중의 홈페이지 몫.
   Future<List<GosuSite>> fetchOpen() async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .not('worker_status', 'in', _closedStatuses)
-        .gte('received_at', _boardSinceIso())
-        .order('received_at', ascending: false)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .not('worker_status', 'in', _closedStatuses)
+          .gte('received_at', _boardSinceIso())
+          .order('received_at', ascending: false)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   Future<int> countOpen() {
@@ -282,14 +308,16 @@ class GosuSitesRepository {
     String fromYmd,
     String toYmdInclusive,
   ) async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .gte(column, seoulDayStartUtcIso(fromYmd))
-        .lt(column, seoulDayEndExclusiveUtcIso(toYmdInclusive))
-        .order(column)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .gte(column, seoulDayStartUtcIso(fromYmd))
+          .lt(column, seoulDayEndExclusiveUtcIso(toYmdInclusive))
+          .order(column)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   /// 날짜(YYYY-MM-DD) 칸 [column] (last_next_action_at · last_tentative_install_at) 이
@@ -299,14 +327,16 @@ class GosuSitesRepository {
     String fromYmd,
     String toYmdInclusive,
   ) async {
-    final res = await _client
-        .from(_board)
-        .select()
-        .gte(column, fromYmd)
-        .lt(column, addDaysToYmd(toYmdInclusive, 1))
-        .order(column)
-        .limit(2000);
-    return _sites(res);
+    return _fetchAll(
+      (from, to) => _client
+          .from(_board)
+          .select()
+          .gte(column, fromYmd)
+          .lt(column, addDaysToYmd(toYmdInclusive, 1))
+          .order(column)
+          .order('gosu_id')
+          .range(from, to),
+    );
   }
 
   /// 내 담당 건 알림용: [fromYmd] 부터 [toYmdInclusive] 까지 방문·정밀실측·설치일이 있는 진행 건 +
