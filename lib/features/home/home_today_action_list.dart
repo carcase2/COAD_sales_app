@@ -31,7 +31,13 @@ class HomeTodayActionList extends StatelessWidget {
     this.accent,
     this.onTapMore,
     this.moreLabel,
+    this.trailing,
+    this.emptyHint = '접수·팔로우가 생기면 여기에 바로 나옵니다.',
   });
+
+  /// 제목 줄 오른쪽에 붙는 것 (예: 내 담당/전체 전환). 목록이 비어도 보인다.
+  final Widget? trailing;
+  final String emptyHint;
 
   /// 미리보기에 다 못 담은 나머지를 여는 곳. 없으면 안내 문구만.
   final VoidCallback? onTapMore;
@@ -57,19 +63,26 @@ class HomeTodayActionList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          items.isEmpty ? emptyMessage : title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: scheme.onSurfaceVariant,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                items.isEmpty ? emptyMessage : title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
         ),
         if (items.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              '접수·팔로우가 생기면 여기에 바로 나옵니다.',
+              emptyHint,
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
           )
