@@ -1,5 +1,6 @@
 // 홈페이지 문의(고수 동기화 `gosu_sites`) 일정 — 자동문의고수 달력·홈 금일 화면이 같이 쓴다.
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
+import 'package:coad_customer_calls/core/utils/gosu_site_pipeline.dart';
 import 'package:coad_customer_calls/data/gosu_sites_repository.dart';
 import 'package:coad_customer_calls/models/gosu_site.dart';
 import 'package:coad_customer_calls/providers.dart';
@@ -42,7 +43,8 @@ const _afterContract = {'계약완료', '잔금결제대기', '설치완료'};
 /// 고수 동기화 결과 → 달력 일정. coad-gosu-followup 웹 달력(`app/calendar/page.tsx`)과 같은 규칙.
 /// - 방문: 고수 방문예정일 (접수중은 고객 희망일일 수 있어 뺌) + 접수중 건에 앱에서 '방문 예정 …' 으로 적은 날
 /// - 설치·실측: 계약 이후 단계만. 고수 설치일이 없으면 영업 임시 시공일
-/// - 통화: 다음 통화 예정일 (설치완료·취소 제외)
+/// - 통화: 다음 통화 예정일 — 지금 단계에서 적은 것만 ([gosuNextCallPending]).
+///   접수중에 적은 예정일이 계약 뒤에도 「지난 통화」로 남던 것을 막는다 (웹 달력과 다른 점).
 /// 취소 건은 모두 뺀다.
 List<GosuSiteEvent> buildGosuSiteEvents({
   required List<GosuSite> visits,
@@ -90,7 +92,7 @@ List<GosuSiteEvent> buildGosuSiteEvents({
   }
   for (final s in nextCalls) {
     final raw = s.lastNextActionAt ?? '';
-    if (raw.length < 10 || s.workerStatus == '설치완료') continue;
+    if (raw.length < 10 || !gosuNextCallPending(s)) continue;
     add(GosuSiteEventKind.call, s, raw.substring(0, 10), null);
   }
   out.sort((a, b) {
