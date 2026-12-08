@@ -763,6 +763,30 @@ class _ContractRequestFormPageState
   int _recognizing = 0;
   List<CatalogCategory>? _catalog;
 
+  /// 위에 고정된 「바로 가기」 칸이 가리키는 구역 (홈페이지 양식과 같은 순서)
+  static const _sectionTitles = [
+    '첨부 서류',
+    '발주자',
+    '공사 내용',
+    '대금',
+    '보증',
+    '발송 · 메모',
+  ];
+  final _sectionKeys = [for (final _ in _sectionTitles) GlobalKey()];
+
+  void _jumpTo(int i) {
+    final c = _sectionKeys[i].currentContext;
+    if (c == null) return;
+    FocusScope.of(context).unfocus();
+    unawaited(
+      Scrollable.ensureVisible(
+        c,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      ),
+    );
+  }
+
   String get _uid => ref.read(authControllerProvider)?.id ?? '';
   List<ContractFile> get _existing => [
     for (final f in widget.editing?.files ?? const <ContractFile>[])
@@ -1460,10 +1484,33 @@ class _ContractRequestFormPageState
     ),
   );
 
-  Widget _section(String title) => Padding(
-    padding: const EdgeInsets.only(top: 8, bottom: 10),
+  /// 자주 쓰는 문구를 눌러 칸에 넣는다
+  Widget _presets(String key, List<String> options) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final t in options)
+          ActionChip(
+            label: Text(t),
+            visualDensity: VisualDensity.compact,
+            onPressed: _saving
+                ? null
+                : () => setState(() {
+                    _dirty = true;
+                    _ctl(key).text = t;
+                  }),
+          ),
+      ],
+    ),
+  );
+
+  Widget _section(int i) => Padding(
+    key: _sectionKeys[i],
+    padding: const EdgeInsets.only(top: 14, bottom: 10),
     child: Text(
-      title,
+      '${i + 1}. ${_sectionTitles[i]}',
       style: Theme.of(
         context,
       ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
@@ -1613,11 +1660,6 @@ class _ContractRequestFormPageState
         appBar: AppBar(
           title: Text(editing ? '계약서요청 고치기' : '계약서 작성 요청'),
           actions: [
-            IconButton(
-              tooltip: '계약서 미리보기',
-              onPressed: _saving ? null : _preview,
-              icon: const Icon(Icons.picture_as_pdf_rounded),
-            ),
             TextButton.icon(
               onPressed: _saving ? null : _paste,
               icon: const Icon(Icons.content_paste_rounded),
@@ -1625,208 +1667,292 @@ class _ContractRequestFormPageState
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        body: Column(
           children: [
-            _section('첨부 서류'),
-            _attachments(),
-            _section('발주자'),
-            SegmentedButton<String>(
-              segments: [
-                for (final t in contractClientTypes)
-                  ButtonSegment(value: t, label: Text(t)),
-              ],
-              selected: {_f.clientType},
-              onSelectionChanged: (s) => setState(() {
-                _dirty = true;
-                _f.clientType = s.first;
-              }),
-            ),
-            const SizedBox(height: 12),
-            _field('cname', company ? '상호 *' : '성명 *'),
-            if (company) ...[
-              _field(
-                'bizno',
-                '사업자등록번호',
-                hint: '000-00-00000',
-                type: TextInputType.number,
-              ),
-              _field('crep', '대표자'),
-            ] else
-              _field('cphone', '전화번호', type: TextInputType.phone),
-            _field('caddr', '주소'),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: DropdownButtonFormField<String>(
-                initialValue: _f.contractor,
-                decoration: const InputDecoration(
-                  labelText: '수급인 (코아드)',
-                  border: OutlineInputBorder(),
+            // 구역 바로 가기 — 스크롤해도 위에 붙어 있다
+            Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: SizedBox(
+                height: 46,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  itemCount: _sectionTitles.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (_, i) => ActionChip(
+                    label: Text('${i + 1} ${_sectionTitles[i]}'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _jumpTo(i),
+                  ),
                 ),
-                items: [
-                  for (final c in contractContractors)
-                    DropdownMenuItem(value: c.value, child: Text(c.label)),
-                ],
-                onChanged: (v) => setState(() {
-                  _dirty = true;
-                  _f.contractor = v ?? _f.contractor;
-                }),
               ),
             ),
-            _section('공사'),
-            _field('site', '현장명 *', hint: '예: 비렉스테크'),
-            _field('addr', '공사장소', hint: '주소'),
-            _field(
-              'items',
-              '품목 / 수량',
-              hint: '예: COAD-1 (기본형자동문) 1대',
-              maxLines: 3,
-              suffixIcon: IconButton(
-                tooltip: '제품 목록에서 추가',
-                onPressed: _saving ? null : () => unawaited(_pickProduct()),
-                icon: const Icon(Icons.playlist_add_rounded),
-              ),
-            ),
-            Text('공사기간', style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _pickDate(true),
-                    child: Text(dateLabel(_f.periodStart)),
-                  ),
+            const Divider(height: 1),
+            Expanded(
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _section(0),
+                    _attachments(),
+                    _section(1),
+                    SegmentedButton<String>(
+                      segments: [
+                        for (final t in contractClientTypes)
+                          ButtonSegment(value: t, label: Text(t)),
+                      ],
+                      selected: {_f.clientType},
+                      onSelectionChanged: (s) => setState(() {
+                        _dirty = true;
+                        _f.clientType = s.first;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    _field('cname', company ? '상호 *' : '성명 *'),
+                    if (company) ...[
+                      _field(
+                        'bizno',
+                        '사업자등록번호',
+                        hint: '000-00-00000',
+                        type: TextInputType.number,
+                      ),
+                      _field('crep', '대표자'),
+                    ] else
+                      _field('cphone', '전화번호', type: TextInputType.phone),
+                    _field('caddr', '주소'),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _f.contractor,
+                        decoration: const InputDecoration(
+                          labelText: '수급인 (코아드)',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: [
+                          for (final c in contractContractors)
+                            DropdownMenuItem(
+                              value: c.value,
+                              child: Text(c.label),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _dirty = true;
+                          _f.contractor = v ?? _f.contractor;
+                        }),
+                      ),
+                    ),
+                    _section(2),
+                    _field('site', '현장명 *', hint: '예: 비렉스테크'),
+                    _field('addr', '공사장소', hint: '주소'),
+                    _field(
+                      'items',
+                      '품목 / 수량',
+                      hint: '예: COAD-1 (기본형자동문) 1대',
+                      maxLines: 3,
+                      suffixIcon: IconButton(
+                        tooltip: '제품 목록에서 추가',
+                        onPressed: _saving
+                            ? null
+                            : () => unawaited(_pickProduct()),
+                        icon: const Icon(Icons.playlist_add_rounded),
+                      ),
+                    ),
+                    Text('공사기간', style: Theme.of(context).textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _pickDate(true),
+                            child: Text(dateLabel(_f.periodStart)),
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: Text('~'),
+                        ),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _pickDate(false),
+                            child: Text(dateLabel(_f.periodEnd)),
+                          ),
+                        ),
+                        if (_f.periodStart != null || _f.periodEnd != null)
+                          IconButton(
+                            tooltip: '기간 지우기',
+                            onPressed: () => setState(() {
+                              _f.periodStart = null;
+                              _f.periodEnd = null;
+                            }),
+                            icon: const Icon(Icons.clear_rounded),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _section(3),
+                    _field(
+                      'amount',
+                      '계약금액 (공급가, 원)',
+                      hint: '예: 5500000 또는 550만원',
+                      suffix: '원',
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _field(
+                            'adv',
+                            '선급금 비율',
+                            type: TextInputType.number,
+                            suffix: '%',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _field(
+                            'prog',
+                            '기성금 비율',
+                            type: TextInputType.number,
+                            suffix: '%',
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '선급금 지급시기',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _pickAdvanceDate,
+                            child: Text(dateLabel(_f.advancePayWhen)),
+                          ),
+                        ),
+                        if (_f.advancePayWhen.isNotEmpty)
+                          IconButton(
+                            tooltip: '지우기',
+                            onPressed: () =>
+                                setState(() => _f.advancePayWhen = ''),
+                            icon: const Icon(Icons.clear_rounded),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _field('progWhen', '기성금 지급시기', hint: '예: 공사완료 후 20일 이내'),
+                    _presets('progWhen', const [
+                      '공사완료 후 20일 이내',
+                      '공사완료 후 7일 이내',
+                      '공사완료 즉시',
+                      '공사완료 후 익월 말',
+                    ]),
+                    _section(4),
+                    _yesNo('선급금 증권', _f.advanceBond, (v) => _f.advanceBond = v),
+                    _yesNo(
+                      '계약이행보증금',
+                      _f.performanceBond,
+                      (v) => _f.performanceBond = v,
+                      rateKey: 'perfRate',
+                    ),
+                    _yesNo(
+                      '하자보증금',
+                      _f.defectBond,
+                      (v) => _f.defectBond = v,
+                      rateKey: 'defRate',
+                    ),
+                    const SizedBox(height: 4),
+                    _field('warranty', '무상보증기간', hint: '예: 하드웨어 1년(구동부 3년)'),
+                    _presets('warranty', const [
+                      '하드웨어 1년(구동부 3년)',
+                      '하드웨어 1년',
+                      '하드웨어 2년(구동부 3년)',
+                    ]),
+                    _section(5),
+                    SegmentedButton<String>(
+                      segments: [
+                        for (final m in contractSendMethods)
+                          ButtonSegment(value: m, label: Text(m)),
+                      ],
+                      selected: {_f.sendMethod},
+                      onSelectionChanged: (s) => setState(() {
+                        _dirty = true;
+                        _f.sendMethod = s.first;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_f.sendMethod == '메일')
+                      _field(
+                        'mail',
+                        '받는 사람 이메일 (여럿이면 쉼표로)',
+                        type: TextInputType.emailAddress,
+                      ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _f.withBankbook,
+                      onChanged: (v) => setState(() {
+                        _dirty = true;
+                        _f.withBankbook = v ?? false;
+                      }),
+                      title: const Text('통장사본 함께 보내기'),
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
+                    _field('note', '요청 메모', maxLines: 5),
+                  ],
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: Text('~'),
-                ),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _pickDate(false),
-                    child: Text(dateLabel(_f.periodEnd)),
-                  ),
-                ),
-                if (_f.periodStart != null || _f.periodEnd != null)
-                  IconButton(
-                    tooltip: '기간 지우기',
-                    onPressed: () => setState(() {
-                      _f.periodStart = null;
-                      _f.periodEnd = null;
-                    }),
-                    icon: const Icon(Icons.clear_rounded),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _section('대금'),
-            _field(
-              'amount',
-              '계약금액 (공급가, 원)',
-              hint: '예: 5500000 또는 550만원',
-              suffix: '원',
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _field(
-                    'adv',
-                    '선급금 비율',
-                    type: TextInputType.number,
-                    suffix: '%',
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _field(
-                    'prog',
-                    '기성금 비율',
-                    type: TextInputType.number,
-                    suffix: '%',
-                  ),
-                ),
-              ],
-            ),
-            Text('선급금 지급시기', style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _pickAdvanceDate,
-                    child: Text(dateLabel(_f.advancePayWhen)),
-                  ),
-                ),
-                if (_f.advancePayWhen.isNotEmpty)
-                  IconButton(
-                    tooltip: '지우기',
-                    onPressed: () => setState(() => _f.advancePayWhen = ''),
-                    icon: const Icon(Icons.clear_rounded),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _field('progWhen', '기성금 지급시기', hint: '예: 공사완료 후 20일 이내'),
-            _yesNo('선급금 증권', _f.advanceBond, (v) => _f.advanceBond = v),
-            _yesNo(
-              '계약이행보증금',
-              _f.performanceBond,
-              (v) => _f.performanceBond = v,
-              rateKey: 'perfRate',
-            ),
-            _yesNo(
-              '하자보증금',
-              _f.defectBond,
-              (v) => _f.defectBond = v,
-              rateKey: 'defRate',
-            ),
-            const SizedBox(height: 4),
-            _field('warranty', '무상보증기간', hint: '예: 하드웨어 1년(구동부 3년)'),
-            _section('보내기'),
-            SegmentedButton<String>(
-              segments: [
-                for (final m in contractSendMethods)
-                  ButtonSegment(value: m, label: Text(m)),
-              ],
-              selected: {_f.sendMethod},
-              onSelectionChanged: (s) => setState(() {
-                _dirty = true;
-                _f.sendMethod = s.first;
-              }),
-            ),
-            const SizedBox(height: 12),
-            if (_f.sendMethod == '메일')
-              _field(
-                'mail',
-                '받는 사람 이메일 (여럿이면 쉼표로)',
-                type: TextInputType.emailAddress,
-              ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _f.withBankbook,
-              onChanged: (v) => setState(() {
-                _dirty = true;
-                _f.withBankbook = v ?? false;
-              }),
-              title: const Text('통장사본 함께 보내기'),
-              controlAffinity: ListTileControlAffinity.leading,
-            ),
-            _field('note', '요청 메모', maxLines: 5),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _saving || _recognizing > 0 ? null : _save,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
-              child: Text(
-                _saving
-                    ? '저장 중…'
-                    : (_recognizing > 0
-                          ? '첨부 읽는 중…'
-                          : (editing ? '저장' : '요청하기')),
               ),
             ),
           ],
+        ),
+        // 미리보기·요청하기 — 어디까지 내려가 있든 늘 아래에 붙어 있다
+        bottomNavigationBar: Material(
+          elevation: 8,
+          color: Theme.of(context).colorScheme.surface,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      onPressed: _saving ? null : _preview,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      icon: const Icon(Icons.description_outlined),
+                      label: const FittedBox(child: Text('미리보기')),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: FilledButton(
+                      onPressed: _saving || _recognizing > 0 ? null : _save,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      child: FittedBox(
+                        child: Text(
+                          _saving
+                              ? '저장 중…'
+                              : (_recognizing > 0
+                                    ? '첨부 읽는 중…'
+                                    : (editing ? '저장' : '요청하기')),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
