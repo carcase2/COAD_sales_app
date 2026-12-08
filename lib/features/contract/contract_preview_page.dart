@@ -135,7 +135,10 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
             appBar: AppBar(
               backgroundColor: Colors.black,
               foregroundColor: Colors.white,
-              title: Text('$no / $total쪽'),
+              title: Text(
+                '$no / $total쪽',
+                style: const TextStyle(color: Colors.white),
+              ),
             ),
             body: InteractiveViewer(
               minScale: 1,
@@ -166,15 +169,20 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     // 화면에 그릴 때와 쪽 나눌 때 같은 글꼴·줄 간격·언어로 재야 넘치지 않는다
-    final base = DefaultTextStyle.of(context).style.merge(
-      const TextStyle(
-        color: _ink,
-        height: 1.4,
-        fontSize: 9.5,
-        letterSpacing: 0,
-        wordSpacing: 0,
-      ),
-    );
+    // 이 context 는 Scaffold 바깥이라 DefaultTextStyle 을 쓰면 Flutter 의 「글꼴 없음」
+    // 표시용 스타일(노란 밑줄·아주 굵은 글씨)이 그대로 종이에 찍힌다. 테마 글꼴을 쓴다.
+    final base = (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+        .merge(
+          const TextStyle(
+            color: _ink,
+            height: 1.4,
+            fontSize: 9.5,
+            letterSpacing: 0,
+            wordSpacing: 0,
+            fontWeight: FontWeight.w400,
+            decoration: TextDecoration.none,
+          ),
+        );
     final locale = Localizations.maybeLocaleOf(context);
     final terms = _terms;
     final termPages = terms == null || terms.articles.isEmpty
