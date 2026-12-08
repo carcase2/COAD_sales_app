@@ -124,6 +124,44 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
     );
   }
 
+  /// 한 쪽을 화면 가득 띄워 두 손가락으로 키워 본다 (폰에서는 글자가 작다)
+  void _zoom(Widget page, int no, int total) {
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (c) => Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              foregroundColor: Colors.white,
+              title: Text('$no / $total쪽'),
+            ),
+            body: InteractiveViewer(
+              minScale: 1,
+              maxScale: 6,
+              child: Center(
+                child: FittedBox(
+                  child: MediaQuery(
+                    data: MediaQuery.of(
+                      c,
+                    ).copyWith(textScaler: TextScaler.noScaling),
+                    child: Container(
+                      width: _pageW,
+                      height: _pageH,
+                      color: Colors.white,
+                      child: page,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -172,7 +210,7 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
                     : terms.articles.isEmpty
                     ? '일반조건을 불러오지 못해 계약서 1쪽만 보입니다.'
                     : '요청 내용으로 채운 계약서입니다 (일반조건 ${terms.version != null ? '제${terms.version}판' : ''}). '
-                          '총무가 보내는 엑셀 계약서와 같은 내용입니다.',
+                          '총무가 보내는 엑셀 계약서와 같은 내용입니다.\n쪽을 누르면 크게 볼 수 있습니다.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12.5,
@@ -193,18 +231,21 @@ class _ContractPreviewPageState extends ConsumerState<ContractPreviewPage> {
                       ),
                     ],
                   ),
-                  child: FittedBox(
-                    child: RepaintBoundary(
-                      key: _keys[i],
-                      child: MediaQuery(
-                        data: MediaQuery.of(
-                          context,
-                        ).copyWith(textScaler: TextScaler.noScaling),
-                        child: Container(
-                          width: _pageW,
-                          height: _pageH,
-                          color: Colors.white,
-                          child: pages[i],
+                  child: GestureDetector(
+                    onTap: () => _zoom(pages[i], i + 1, pages.length),
+                    child: FittedBox(
+                      child: RepaintBoundary(
+                        key: _keys[i],
+                        child: MediaQuery(
+                          data: MediaQuery.of(
+                            context,
+                          ).copyWith(textScaler: TextScaler.noScaling),
+                          child: Container(
+                            width: _pageW,
+                            height: _pageH,
+                            color: Colors.white,
+                            child: pages[i],
+                          ),
                         ),
                       ),
                     ),
