@@ -107,7 +107,6 @@ class ChecksheetArchiveRepository {
           .order('name');
       final byCode = <String, InstallAfterModelOption>{};
       for (final row in res) {
-        if (row is! Map) continue;
         final name = (row['name'] ?? '').toString().trim();
         if (name.isEmpty) continue;
         final code = _cSeriesCodeFromName(name);

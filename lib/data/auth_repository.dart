@@ -110,7 +110,7 @@ class AuthRepository {
             .select('group_id, branch_id, title, permissions')
             .eq('group_id', groupId);
         final picked = _pickAccessPermissions(
-          rules is List ? rules : const [],
+          rules,
           branchId,
           title.isEmpty ? '팀원' : title,
         );

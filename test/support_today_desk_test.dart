@@ -152,7 +152,8 @@ void main() {
       ),
     );
 
-    expect(find.text('접수'), findsOneWidget);
+    // 접수 타일은 「접수 · 미처리」 한 줄 라벨 + 「3 · 1」 숫자로 보인다.
+    expect(find.text('접수 · 미처리'), findsOneWidget);
     expect(find.text('방문'), findsOneWidget);
     expect(find.text('수금'), findsOneWidget);
     expect(find.text('미발송'), findsOneWidget);
@@ -163,7 +164,7 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(find.text('2'), findsNWidgets(2));
     expect(find.text('4'), findsOneWidget);
-    expect(find.text('미처리 1'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
     expect(find.text('지난 1'), findsOneWidget);
     expect(find.text('지난 2'), findsOneWidget);
   });
