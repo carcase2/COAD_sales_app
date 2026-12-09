@@ -12,6 +12,7 @@ import 'package:coad_customer_calls/features/general_schedule/general_schedule_p
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_slot_logic.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_stats.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_week_grid.dart';
+import 'package:coad_customer_calls/features/general_schedule/schedule_notification_history.dart';
 import 'package:coad_customer_calls/models/general_schedule.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
@@ -66,6 +67,16 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
     if (needed.compareTo(current) < 0) {
       ref.read(scheduleWindowStartProvider(_branch).notifier).state = needed;
     }
+  }
+
+  void _openNotificationHistory() {
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ScheduleNotificationHistoryScreen(branch: _branch),
+        ),
+      ),
+    );
   }
 
   void _goToToday() {
@@ -827,6 +838,11 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
             ),
             tooltip: '오늘로 가기',
             onPressed: _goToToday,
+          ),
+          IconButton(
+            icon: const Icon(Icons.notifications_none_rounded),
+            tooltip: '알림 내역',
+            onPressed: _openNotificationHistory,
           ),
           PopupMenuButton<String>(
             tooltip: '더보기',

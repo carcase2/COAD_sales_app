@@ -157,6 +157,42 @@ async function deactivateInvalidToken(
   }
 }
 
+/**
+ * 앱 「알림 내역」용 기록 — 수신자 유무와 관계없이 남긴다.
+ * 기록 실패는 푸시 발송을 막지 않는다.
+ */
+async function recordNotificationLog(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  action: string,
+  scheduleData: Record<string, unknown>,
+  title: string,
+  body: string,
+): Promise<void> {
+  const text = (v: unknown): string | null => {
+    const s = (v ?? '').toString().trim()
+    return s.length > 0 ? s : null
+  }
+  try {
+    const { error } = await supabaseAdmin.from('schedule_notification_log').insert({
+      branch: 'daegu',
+      action,
+      site: text(scheduleData.site),
+      title,
+      body,
+      actor_name: text(scheduleData.user_name ?? scheduleData.entered_by),
+      schedule_id: text(scheduleData.schedule_id ?? scheduleData.id),
+      start_date: text(scheduleData.start_date ?? scheduleData.start),
+      end_date: text(scheduleData.end_date),
+      changes: Array.isArray(scheduleData.changes)
+        ? scheduleData.changes.map((c) => (c ?? '').toString().trim()).filter(Boolean)
+        : [],
+    })
+    if (error) console.error('schedule_notification_log insert failed:', error)
+  } catch (e) {
+    console.error('schedule_notification_log insert error:', e)
+  }
+}
+
 serve(async (req) => {
   try {
     const payload = (await req.json()) as SchedulePayload
@@ -166,6 +202,14 @@ serve(async (req) => {
     const supabaseAdmin = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+    )
+
+    await recordNotificationLog(
+      supabaseAdmin,
+      action,
+      scheduleData,
+      actionTitle(action, scheduleData),
+      buildBody(scheduleData),
     )
 
     const users = await resolveDaeguSchedulePushRecipients(supabaseAdmin)

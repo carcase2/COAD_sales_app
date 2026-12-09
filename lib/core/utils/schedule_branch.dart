@@ -50,6 +50,12 @@ extension ScheduleBranchX on ScheduleBranch {
           '대구지사 일정은 대구지사장·관리자, 또는 영업 대구 지사장만 이용할 수 있습니다.',
       };
 
+  /// `schedule_notification_log.branch` 값.
+  String get notificationLogBranch => switch (this) {
+        ScheduleBranch.headOffice => 'general',
+        ScheduleBranch.daegu => 'daegu',
+      };
+
   /// FCM Edge Function 이름. null 이면 푸시 생략.
   String? get notifyFunctionName => switch (this) {
         ScheduleBranch.headOffice => 'notify-general-schedule',
