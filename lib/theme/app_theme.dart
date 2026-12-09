@@ -84,9 +84,7 @@ class AppTheme {
       cardTheme: CardThemeData(
         elevation: 0,
         clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         color: cardColor,
         margin: EdgeInsets.zero,
       ),
@@ -95,7 +93,9 @@ class AppTheme {
           elevation: 0,
           minimumSize: const Size(64, AppTokens.primaryCtaHeight),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 15,
@@ -112,13 +112,20 @@ class AppTheme {
           side: BorderSide(
             color: colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
-          minimumSize: const Size(AppTokens.minTouchTarget, AppTokens.minTouchTarget),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          minimumSize: const Size(
+            AppTokens.minTouchTarget,
+            AppTokens.minTouchTarget,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           foregroundColor: colorScheme.onSurfaceVariant,
         ),
       ),
@@ -129,14 +136,17 @@ class AppTheme {
           TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
         },
       ),
-      splashFactory: InkSparkle.splashFactory,
+      // InkSparkle 은 프래그먼트 셰이더라 첫 탭 때 셰이더 컴파일 끊김이 생기고
+      // 저사양 안드로이드에서 매 탭 비용도 크다 — 가벼운 InkRipple 로.
+      splashFactory: InkRipple.splashFactory,
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         side: BorderSide(
           color: colorScheme.outlineVariant.withValues(alpha: 0.35),
         ),
-        backgroundColor:
-            colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        backgroundColor: colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.45,
+        ),
         selectedColor: colorScheme.primaryContainer.withValues(alpha: 0.55),
         labelStyle: textTheme.labelMedium?.copyWith(
           color: colorScheme.onSurfaceVariant,
@@ -176,8 +186,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: inputFill,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 16,
+        ),
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
@@ -221,7 +233,9 @@ class AppTheme {
           return TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-            color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+            color: selected
+                ? colorScheme.primary
+                : colorScheme.onSurfaceVariant,
           );
         }),
       ),
@@ -258,6 +272,11 @@ class AppTheme {
     );
   }
 
+  /// 테마는 한 번만 만든다 — 테마 모드 전환 등으로 앱 루트가 다시 빌드될 때
+  /// ColorScheme.fromSeed(톤 팔레트 계산)를 반복하지 않도록 캐시.
+  static final ThemeData lightTheme = light();
+  static final ThemeData darkTheme = dark();
+
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: _seed,
@@ -267,8 +286,7 @@ class AppTheme {
     );
 
     final baseTextTheme =
-        Typography.material2021(platform: TargetPlatform.android)
-            .black
+        Typography.material2021(platform: TargetPlatform.android).black
             .apply(
               bodyColor: const Color(0xFF1E2430),
               displayColor: const Color(0xFF111827),
@@ -315,8 +333,7 @@ class AppTheme {
     );
 
     final baseTextTheme =
-        Typography.material2021(platform: TargetPlatform.android)
-            .white
+        Typography.material2021(platform: TargetPlatform.android).white
             .apply(
               bodyColor: colorScheme.onSurface,
               displayColor: colorScheme.onSurface,

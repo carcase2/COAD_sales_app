@@ -128,6 +128,11 @@ class _CustomerSupportReceptionListScreenState
     super.dispose();
   }
 
+  void _clearQuery() {
+    _queryCtrl.clear();
+    setState(() => _query = '');
+  }
+
   List<SupportCallLog> get _branchSource {
     if (_branchTab == '전체') return _items;
     return _items
@@ -426,6 +431,15 @@ class _CustomerSupportReceptionListScreenState
               controller: _queryCtrl,
               hintText: '이름 · 전화 · 주소 · 내용',
               leading: const Icon(Icons.search_rounded, size: 20),
+              trailing: [
+                if (_query.isNotEmpty)
+                  IconButton(
+                    tooltip: '검색어 지우기',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: _clearQuery,
+                  ),
+              ],
+              textInputAction: TextInputAction.search,
               onChanged: (v) => setState(() => _query = v),
               padding: const WidgetStatePropertyAll(
                 EdgeInsets.symmetric(horizontal: 10),
@@ -454,9 +468,14 @@ class _CustomerSupportReceptionListScreenState
                         ? (widget.fromYmd == null
                               ? '저장된 접수가 없습니다.'
                               : '이 기간에 해당하는 접수가 없습니다.')
-                        : '검색 결과가 없습니다.',
-                    actionLabel: _query.trim().isEmpty ? '새 접수' : null,
-                    onAction: _query.trim().isEmpty ? _openCreate : null,
+                        : "'${_query.trim()}' 검색 결과가 없습니다.",
+                    detail: _query.trim().isEmpty
+                        ? null
+                        : '이름·전화·주소·내용 중 일부만 입력해 보세요.',
+                    actionLabel: _query.trim().isEmpty ? '새 접수' : '검색어 지우기',
+                    onAction: _query.trim().isEmpty
+                        ? _openCreate
+                        : _clearQuery,
                   )
                 : RefreshIndicator(
                     onRefresh: _reload,

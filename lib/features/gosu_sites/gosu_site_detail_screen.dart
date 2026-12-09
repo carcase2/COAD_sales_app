@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
+import 'package:coad_customer_calls/core/widgets/cached_app_image.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_pipeline.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
 import 'package:coad_customer_calls/features/gosu_sites/gosu_site_reminders.dart';
@@ -633,12 +634,20 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
                   onTap: () => _showImage(context, url),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      url,
+                    // 썸네일은 화면 크기만큼만 디코드하고 디스크 캐시를 쓴다
+                    // (원본 사진을 매번 받아 풀해상도로 디코드하던 부담 제거).
+                    child: CachedAppImage(
+                      url: url,
                       width: 84,
                       height: 84,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
+                      memCacheWidth:
+                          (84 * MediaQuery.devicePixelRatioOf(context)).round(),
+                      placeholder: Container(
+                        width: 84,
+                        height: 84,
+                        color: scheme.surfaceContainerHighest,
+                      ),
+                      errorWidget: Container(
                         width: 84,
                         height: 84,
                         color: scheme.surfaceContainerHighest,
@@ -660,7 +669,9 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
       context: context,
       builder: (ctx) => Dialog(
         insetPadding: const EdgeInsets.all(12),
-        child: InteractiveViewer(child: Image.network(url)),
+        child: InteractiveViewer(
+          child: CachedAppImage(url: url, fit: BoxFit.contain),
+        ),
       ),
     );
   }

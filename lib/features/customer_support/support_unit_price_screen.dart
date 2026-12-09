@@ -398,6 +398,18 @@ class _SupportUnitPriceScreenState
               controller: _queryCtrl,
               hintText: '품명 · 분류 · 금액 검색',
               leading: const Icon(Icons.search_rounded, size: 20),
+              trailing: [
+                if (_query.isNotEmpty)
+                  IconButton(
+                    tooltip: '검색어 지우기',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () {
+                      _queryCtrl.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
+              ],
+              textInputAction: TextInputAction.search,
               onChanged: (v) => setState(() => _query = v),
               padding: const WidgetStatePropertyAll(
                 EdgeInsets.symmetric(horizontal: 10),
@@ -718,6 +730,18 @@ class _SupportUnitPriceHistoryScreenState
               controller: _queryCtrl,
               hintText: '누가 · 품명 · 어떻게 바꿨는지 검색',
               leading: const Icon(Icons.search_rounded, size: 20),
+              trailing: [
+                if (_query.isNotEmpty)
+                  IconButton(
+                    tooltip: '검색어 지우기',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () {
+                      _queryCtrl.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
+              ],
+              textInputAction: TextInputAction.search,
               onChanged: (v) => setState(() => _query = v),
               padding: const WidgetStatePropertyAll(
                 EdgeInsets.symmetric(horizontal: 10),
