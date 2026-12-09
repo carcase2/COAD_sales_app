@@ -1050,15 +1050,16 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
             if (showGeneralSchedule &&
                 showDaeguSchedule &&
                 (_currentIndex == _generalScheduleTabIndex ||
-                    _currentIndex == _daeguScheduleTabIndex) &&
-                MediaQuery.viewInsetsOf(context).bottom == 0)
-              _ScheduleBranchSwitch(
-                branch: _currentIndex == _daeguScheduleTabIndex
-                    ? ScheduleBranch.daegu
-                    : ScheduleBranch.headOffice,
-                onChanged: (branch) => branch == ScheduleBranch.daegu
-                    ? _selectDaeguScheduleTab()
-                    : _selectGeneralScheduleTab(),
+                    _currentIndex == _daeguScheduleTabIndex))
+              _HideWhileKeyboardOpen(
+                child: _ScheduleBranchSwitch(
+                  branch: _currentIndex == _daeguScheduleTabIndex
+                      ? ScheduleBranch.daegu
+                      : ScheduleBranch.headOffice,
+                  onChanged: (branch) => branch == ScheduleBranch.daegu
+                      ? _selectDaeguScheduleTab()
+                      : _selectGeneralScheduleTab(),
+                ),
               ),
           ],
         ),
@@ -1072,34 +1073,35 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
                 tooltip: 'AI 비서',
               )
             : null,
-        // 키보드 올라오면 하단 네비 숨김 — 견적 규격 입력 등이 가려지지 않게
-        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-            ? null
-            : Consumer(
-                builder: (context, ref, _) => RepaintBoundary(
-                  child: _MainBottomNavBar(
-                    selectedIndex: _navSelectedIndex,
-                    showSchedule: showGeneralSchedule || showDaeguSchedule,
-                    issuanceBadgeAsync: ref.watch(
-                      issuanceRequestBadgeCountVisibleProvider,
-                    ),
-                    onTapHome: () => _onNavDestinationSelected(_navHomeIndex),
-                    onLongPressHome: _openHomeFlowToday,
-                    onTapReception: () =>
-                        _onNavDestinationSelected(_navReceptionIndex),
-                    onLongPressReception: _openReceptionQuickActions,
-                    onTapIssuance: () =>
-                        _onNavDestinationSelected(_navIssuanceIndex),
-                    onTapQuoter: () =>
-                        _onNavDestinationSelected(_navQuoterIndex),
-                    onTapSchedule: () =>
-                        _onNavDestinationSelected(_navScheduleBaseIndex),
-                    onTapMenu: () => _onNavDestinationSelected(
-                      _navMenuIndexFor(ref.read(authControllerProvider)),
-                    ),
-                  ),
+        // 키보드 올라오면 하단 네비 숨김 — 견적 규격 입력 등이 가려지지 않게.
+        // 키보드 높이 의존은 이 작은 위젯 안에만 둬서, 키보드 애니메이션
+        // 매 프레임마다 메인 화면 전체가 다시 빌드되지 않게 한다.
+        bottomNavigationBar: _HideWhileKeyboardOpen(
+          child: Consumer(
+            builder: (context, ref, _) => RepaintBoundary(
+              child: _MainBottomNavBar(
+                selectedIndex: _navSelectedIndex,
+                showSchedule: showGeneralSchedule || showDaeguSchedule,
+                issuanceBadgeAsync: ref.watch(
+                  issuanceRequestBadgeCountVisibleProvider,
+                ),
+                onTapHome: () => _onNavDestinationSelected(_navHomeIndex),
+                onLongPressHome: _openHomeFlowToday,
+                onTapReception: () =>
+                    _onNavDestinationSelected(_navReceptionIndex),
+                onLongPressReception: _openReceptionQuickActions,
+                onTapIssuance: () =>
+                    _onNavDestinationSelected(_navIssuanceIndex),
+                onTapQuoter: () => _onNavDestinationSelected(_navQuoterIndex),
+                onTapSchedule: () =>
+                    _onNavDestinationSelected(_navScheduleBaseIndex),
+                onTapMenu: () => _onNavDestinationSelected(
+                  _navMenuIndexFor(ref.read(authControllerProvider)),
                 ),
               ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1250,7 +1252,16 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
             subtitle: '명함 · 사업자등록증 · 촬영 인식 · 검색',
             quickAccess: true,
             quickLabel: '명함',
-            keywords: const ['명함', '명함수첩', '연락처', 'OCR', '카드', '고객', '사업자등록증', '사업자'],
+            keywords: const [
+              '명함',
+              '명함수첩',
+              '연락처',
+              'OCR',
+              '카드',
+              '고객',
+              '사업자등록증',
+              '사업자',
+            ],
             onTap: () => closeDrawerThen(() {
               _trackTab(user, 'business_cards');
               Navigator.of(hostContext).push(
@@ -1438,9 +1449,8 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
           title: 'AI 비서',
           subtitle: '말로 물어보면 미통화·팔로우·명함·체크시트 등을 찾아 줘요',
           keywords: const ['AI', '비서', '음성', '말로', '질문', '찾기', '체크시트'],
-          onTap: () => closeDrawerThen(
-            () => unawaited(showAssistantSheet(hostContext)),
-          ),
+          onTap: () =>
+              closeDrawerThen(() => unawaited(showAssistantSheet(hostContext))),
         ),
         AppMenuEntry(
           id: 'search',
@@ -2032,5 +2042,19 @@ class _BottomNavItem extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 키보드가 열려 있으면 자식을 숨긴다. 키보드 높이 의존을 이 위젯에 가둬
+/// 부모 화면이 키보드 애니메이션마다 재빌드되지 않게 한다.
+class _HideWhileKeyboardOpen extends StatelessWidget {
+  const _HideWhileKeyboardOpen({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return keyboardOpen ? const SizedBox.shrink() : child;
   }
 }
