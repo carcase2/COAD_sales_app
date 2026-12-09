@@ -5,6 +5,7 @@ import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/schedule_branch.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_providers.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_slot_logic.dart';
+import 'package:coad_customer_calls/features/general_schedule/schedule_notification_history.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_stats.dart';
 import 'package:coad_customer_calls/models/general_schedule.dart';
 import 'package:coad_customer_calls/providers.dart';
@@ -335,7 +336,7 @@ class _GeneralScheduleFormScreenState
               doorTypes: doorTypeCodes,
               oldStart: widget.editing!.start,
               oldEnd: widget.editing!.endDate,
-            ),
+            )..['changes'] = describeScheduleChanges(widget.editing!, saved),
             record: saved,
             actorName: user.name,
           );

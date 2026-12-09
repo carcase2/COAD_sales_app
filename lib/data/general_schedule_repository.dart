@@ -7,6 +7,7 @@ import 'package:coad_customer_calls/data/app_dependencies.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_notification.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_outsource.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_slot_logic.dart';
+import 'package:coad_customer_calls/features/general_schedule/schedule_notification_history.dart';
 import 'package:coad_customer_calls/models/general_schedule.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -241,6 +242,23 @@ class GeneralScheduleRepository {
     await _client.from(_scheduleTable).delete().eq('id', id);
   }
 
+  /// 이 지사 일정 알림 내역 — 최근 순 (Edge Function 이 `schedule_notification_log` 에 기록).
+  Future<List<ScheduleNotificationLogEntry>> fetchNotificationLog({
+    int limit = 150,
+  }) async {
+    final rows = await _client
+        .from('schedule_notification_log')
+        .select(
+          'id, action, site, title, body, actor_name, start_date, end_date, changes, created_at',
+        )
+        .eq('branch', branch.notificationLogBranch)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rows
+        .map(ScheduleNotificationLogEntry.fromJson)
+        .toList(growable: false);
+  }
+
   /// enrich 실패 시 [base]만으로 FCM 전송 (접수 등록과 동일하게 await 호출).
   Future<void> dispatchGeneralScheduleNotification({
     required String action,
@@ -251,6 +269,8 @@ class GeneralScheduleRepository {
     final fn = branch.notifyFunctionName;
     if (fn == null) return;
 
+    // 알림 내역에서 일정과 이어 볼 수 있게 id 를 함께 보낸다.
+    base = {'schedule_id': record.id, ...base};
     Map<String, dynamic> payload;
     try {
       payload = await enrichScheduleNotificationData(
