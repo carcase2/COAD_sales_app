@@ -177,7 +177,7 @@ async function releaseGosuPushDedup(
   gosuId: string,
 ): Promise<void> {
   try {
-    await supabaseAdmin.from('gosu_reception_push_dedup').delete().eq('id', gosuId)
+    await supabaseAdmin.schema('gosu').from('gosu_reception_push_dedup').delete().eq('id', gosuId)
   } catch (e) {
     console.error('Failed to release gosu push dedup:', e)
   }
@@ -217,7 +217,9 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     )
 
+    // 중복 방지 테이블은 gosu 스키마 (public.gosu_reception_push_dedup 은 옛 앱용 호환 뷰)
     const { error: dedupError } = await supabaseAdmin
+      .schema('gosu')
       .from('gosu_reception_push_dedup')
       .insert({ id: gosuId })
     if (dedupError && (dedupError as { code?: string }).code === '23505') {

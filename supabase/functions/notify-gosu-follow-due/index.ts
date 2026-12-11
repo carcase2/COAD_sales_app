@@ -300,8 +300,10 @@ serve(async (_req) => {
       const late = overdueByUser.get(userId) ?? []
       const first = list[0] ?? late[0]
       // 같은 회차(시)에 같은 사람에게 두 번 보내지 않는다 (크론 재시도·수동 호출 대비).
+      // 중복 방지 테이블은 gosu 스키마 (public.gosu_reception_push_dedup 은 옛 앱용 호환 뷰)
       const dedupId = `follow:${today}:${String(kstHour()).padStart(2, '0')}:${userId}`
       const { error: dedupError } = await supabaseAdmin
+        .schema('gosu')
         .from('gosu_reception_push_dedup')
         .insert({ id: dedupId })
       if (dedupError) {
@@ -366,7 +368,7 @@ serve(async (_req) => {
       }
       // 하나도 못 보냈으면 다음 호출에서 다시 시도할 수 있게 풀어 둔다.
       if (success === 0) {
-        await supabaseAdmin.from('gosu_reception_push_dedup').delete().eq('id', dedupId)
+        await supabaseAdmin.schema('gosu').from('gosu_reception_push_dedup').delete().eq('id', dedupId)
       }
       summary.push({
         user: user.name,

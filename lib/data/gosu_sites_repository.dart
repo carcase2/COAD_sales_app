@@ -53,6 +53,10 @@ class GosuSitesRepository {
 
   final SupabaseClient _client = Supabase.instance.client;
 
+  /// 고수 현장 테이블(gosu_sites·gosu_site_followups·gosu_sync_runs·뷰 gosu_sites_board)은
+  /// DB의 gosu 스키마에 있다. public 의 같은 이름은 옛 앱 버전용 호환 뷰라 새 코드는 쓰지 않는다.
+  late final SupabaseQuerySchema _gosu = _client.schema('gosu');
+
   static const String _board = 'gosu_sites_board';
 
   /// 보드는 최근 180일 접수만 (통계용 과거 건 제외) — 웹과 같음.
@@ -87,7 +91,7 @@ class GosuSitesRepository {
   /// 접수중 (최근 180일). 최신 접수가 위.
   Future<List<GosuSite>> fetchReceiving() async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .eq('worker_status', kGosuSiteReceiving)
@@ -102,7 +106,7 @@ class GosuSitesRepository {
   /// 단계(①~⑪)는 [gosuStageFor] 로 나눈다.
   Future<List<GosuSite>> fetchInProgress() async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .not(
@@ -127,7 +131,7 @@ class GosuSitesRepository {
     String toYmdInclusive,
   ) async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .gte('received_at', seoulDayStartUtcIso(fromYmd))
@@ -140,7 +144,7 @@ class GosuSitesRepository {
 
   /// 기간 접수 건수 (금일 접수 타일의 홈페이지 몫).
   Future<int> countReceivedBetween(String fromYmd, String toYmdInclusive) {
-    return _client
+    return _gosu
         .from('gosu_sites')
         .count(CountOption.exact)
         .gte('received_at', seoulDayStartUtcIso(fromYmd))
@@ -161,7 +165,7 @@ class GosuSitesRepository {
     String toYmdInclusive,
   ) async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .or(_updatedOr(fromYmd, toYmdInclusive))
@@ -172,7 +176,7 @@ class GosuSitesRepository {
   }
 
   Future<int> countUpdatedBetween(String fromYmd, String toYmdInclusive) {
-    return _client
+    return _gosu
         .from(_board)
         .count(CountOption.exact)
         .or(_updatedOr(fromYmd, toYmdInclusive));
@@ -183,7 +187,7 @@ class GosuSitesRepository {
   /// 종료 전 (취소·설치완료 제외, 최근 180일) — 팔로업중의 홈페이지 몫.
   Future<List<GosuSite>> fetchOpen() async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .not('worker_status', 'in', _closedStatuses)
@@ -195,7 +199,7 @@ class GosuSitesRepository {
   }
 
   Future<int> countOpen() {
-    return _client
+    return _gosu
         .from(_board)
         .count(CountOption.exact)
         .not('worker_status', 'in', _closedStatuses)
@@ -285,7 +289,7 @@ class GosuSitesRepository {
         .toUtc()
         .subtract(Duration(days: days))
         .toIso8601String();
-    final res = await _client
+    final res = await _gosu
         .from(_board)
         .select()
         .eq('worker_status', kGosuSiteCanceled)
@@ -309,7 +313,7 @@ class GosuSitesRepository {
     String toYmdInclusive,
   ) async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .gte(column, seoulDayStartUtcIso(fromYmd))
@@ -328,7 +332,7 @@ class GosuSitesRepository {
     String toYmdInclusive,
   ) async {
     return _fetchAll(
-      (from, to) => _client
+      (from, to) => _gosu
           .from(_board)
           .select()
           .gte(column, fromYmd)
@@ -342,7 +346,7 @@ class GosuSitesRepository {
   /// 내 담당 건 알림용: [fromYmd] 부터 [toYmdInclusive] 까지 방문·정밀실측·설치일이 있는 진행 건 +
   /// 접수중·진행 중 건 (다음 통화 예정일·멈춘 건 점검용). 담당자 이름으로 거른다.
   Future<List<GosuSite>> fetchOpenForWorker(String workerName) async {
-    final res = await _client
+    final res = await _gosu
         .from(_board)
         .select()
         .eq('worker_name', workerName)
@@ -354,7 +358,7 @@ class GosuSitesRepository {
   }
 
   Future<GosuSite?> fetchSite(String gosuId) async {
-    final res = await _client
+    final res = await _gosu
         .from(_board)
         .select()
         .eq('gosu_id', gosuId)
@@ -363,7 +367,7 @@ class GosuSitesRepository {
   }
 
   Future<List<GosuSiteFollowup>> fetchFollowups(String gosuId) async {
-    final res = await _client
+    final res = await _gosu
         .from('gosu_site_followups')
         .select()
         .eq('gosu_id', gosuId)
@@ -381,7 +385,7 @@ class GosuSitesRepository {
     final out = <String>{};
     for (var i = 0; i < ids.length; i += 200) {
       final chunk = ids.sublist(i, (i + 200).clamp(0, ids.length));
-      final res = await _client
+      final res = await _gosu
           .from('gosu_site_followups')
           .select('gosu_id')
           .eq('stage', kGosuSiteCancelStage)
@@ -395,7 +399,7 @@ class GosuSitesRepository {
 
   /// 마지막 동기화 시각 (coad-gosu-followup 이 20분마다 / 웹 목록을 열 때 돌린다).
   Future<DateTime?> fetchLastSyncAt() async {
-    final res = await _client
+    final res = await _gosu
         .from('gosu_sync_runs')
         .select('ran_at')
         .eq('ok', true)
@@ -444,7 +448,7 @@ class GosuSitesRepository {
     String? nextCallYmd,
     String? visitLabel,
   }) async {
-    await _client.from('gosu_site_followups').insert({
+    await _gosu.from('gosu_site_followups').insert({
       'gosu_id': site.gosuId,
       'stage': site.workerStatus,
       'result': gosuSiteCallResultText(round, outcome),
@@ -470,7 +474,7 @@ class GosuSitesRepository {
     String? newVisitLabel,
   }) async {
     final n = note?.trim() ?? '';
-    await _client.from('gosu_site_followups').insert({
+    await _gosu.from('gosu_site_followups').insert({
       'gosu_id': site.gosuId,
       'stage': kGosuVisitStage,
       'result': gosuVisitResultText(outcome),
@@ -492,7 +496,7 @@ class GosuSitesRepository {
     String? nextCallYmd,
   }) async {
     final sc = kGosuStageCalls[kind]!;
-    await _client.from('gosu_site_followups').insert({
+    await _gosu.from('gosu_site_followups').insert({
       'gosu_id': site.gosuId,
       'stage': sc.stage,
       'result': gosuStageCallText(kind, outcome),
@@ -511,7 +515,7 @@ class GosuSitesRepository {
     required String author,
   }) async {
     final n = note?.trim() ?? '';
-    await _client.from('gosu_site_followups').insert({
+    await _gosu.from('gosu_site_followups').insert({
       'gosu_id': site.gosuId,
       'stage': kGosuSiteCancelStage,
       'result': reason,
