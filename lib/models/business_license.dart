@@ -204,6 +204,20 @@ class BusinessLicense {
 
 String licenseBizNoDigits(String s) => s.replaceAll(RegExp(r'\D'), '');
 
+/// 사업자등록번호 10자리 검증번호(마지막 자리)가 맞는지 본다. 오타를 걸러 낸다.
+bool isValidLicenseBizNo(String s) {
+  final d = licenseBizNoDigits(s);
+  if (d.length != 10) return false;
+  final n = d.split('').map(int.parse).toList();
+  const w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+  var sum = 0;
+  for (var i = 0; i < 9; i++) {
+    sum += n[i] * w[i];
+  }
+  sum += (n[8] * 5) ~/ 10;
+  return (10 - sum % 10) % 10 == n[9];
+}
+
 String formatLicenseBizNo(String s) {
   final d = licenseBizNoDigits(s);
   return d.length == 10

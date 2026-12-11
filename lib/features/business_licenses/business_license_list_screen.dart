@@ -162,11 +162,21 @@ class _BusinessLicenseListScreenState
               title: const Text('파일(PDF·사진) 고르기'),
               onTap: () => Navigator.pop(ctx, 'file'),
             ),
+            ListTile(
+              leading: const Icon(Icons.dialpad_rounded),
+              title: const Text('사업자번호로 등록'),
+              subtitle: const Text('파일 없이 번호만 넣어도 휴·폐업을 조회합니다'),
+              onTap: () => Navigator.pop(ctx, 'bizno'),
+            ),
           ],
         ),
       ),
     );
     if (source == null) return;
+    if (source == 'bizno') {
+      await _registerByBizNo();
+      return;
+    }
     String? path;
     try {
       if (source == 'file') {
@@ -209,6 +219,39 @@ class _BusinessLicenseListScreenState
       _snack(
         r.created
             ? '저장했습니다: ${r.license.displayName}'
+            : '이미 있는 사업자등록증입니다: ${r.license.displayName}',
+      );
+      unawaited(_reload());
+      await _openDetail(r.license);
+    } catch (e) {
+      _snack(koreanErrorMessage(e).replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _registering = false);
+    }
+  }
+
+  /// 사업자번호(필수)·상호·대표자를 넣어 파일 없이 저장한다
+  Future<void> _registerByBizNo() async {
+    final user = ref.read(authControllerProvider);
+    if (user == null || !mounted) return;
+    final input = await showDialog<_BizNoInput>(
+      context: context,
+      builder: (_) => const _BizNoDialog(),
+    );
+    if (input == null || !mounted) return;
+    setState(() => _registering = true);
+    try {
+      final r = await registerBusinessLicenseByBizNo(
+        ref,
+        user: user,
+        bizNo: input.bizNo,
+        companyName: input.companyName,
+        representative: input.representative,
+      );
+      if (!mounted) return;
+      _snack(
+        r.created
+            ? '저장했습니다. 국세청 상태를 조회합니다: ${r.license.bizNoText}'
             : '이미 있는 사업자등록증입니다: ${r.license.displayName}',
       );
       unawaited(_reload());
@@ -456,6 +499,105 @@ class BusinessLicenseThumb extends StatelessWidget {
         license.isPdf ? Icons.picture_as_pdf_outlined : Icons.badge_outlined,
         color: scheme.onSecondaryContainer,
       ),
+    );
+  }
+}
+
+class _BizNoInput {
+  const _BizNoInput(this.bizNo, this.companyName, this.representative);
+  final String bizNo;
+  final String companyName;
+  final String representative;
+}
+
+/// 사업자번호로 등록: 번호는 필수, 상호·대표자는 아는 만큼
+class _BizNoDialog extends StatefulWidget {
+  const _BizNoDialog();
+
+  @override
+  State<_BizNoDialog> createState() => _BizNoDialogState();
+}
+
+class _BizNoDialogState extends State<_BizNoDialog> {
+  final _bizNo = TextEditingController();
+  final _company = TextEditingController();
+  final _rep = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _bizNo.dispose();
+    _company.dispose();
+    _rep.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final d = licenseBizNoDigits(_bizNo.text);
+    if (d.length != 10) {
+      setState(() => _error = '사업자번호 10자리를 넣어 주세요.');
+      return;
+    }
+    if (!isValidLicenseBizNo(d)) {
+      setState(() => _error = '사업자번호가 올바르지 않습니다. 다시 확인해 주세요.');
+      return;
+    }
+    Navigator.pop(context, _BizNoInput(d, _company.text, _rep.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('사업자번호로 등록'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _bizNo,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9-]')),
+                LengthLimitingTextInputFormatter(12),
+              ],
+              decoration: InputDecoration(
+                labelText: '사업자번호 *',
+                hintText: '123-45-67890',
+                errorText: _error,
+              ),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _company,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: '상호 (선택)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _rep,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(labelText: '대표자 (선택)'),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '저장하면 국세청에서 영업중·휴업·폐업을 바로 조회합니다. 사업자등록증 사진은 나중에 계약서 요청 때 따로 첨부할 수 있습니다.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('저장')),
+      ],
     );
   }
 }
