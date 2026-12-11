@@ -75,6 +75,42 @@ Future<LicenseSaveResult> registerBusinessLicense(
   return LicenseSaveResult(created, created: true);
 }
 
+/// 파일 없이 사업자번호(와 아는 만큼의 상호·대표자)만으로 보관함에 넣는다.
+/// 국세청 휴·폐업 조회는 저장 직후 서버(DB 트리거)가 한다.
+/// 같은 사업자번호가 이미 있으면 새로 만들지 않고 그것을 돌려준다.
+Future<LicenseSaveResult> registerBusinessLicenseByBizNo(
+  WidgetRef ref, {
+  required AppUser user,
+  required String bizNo,
+  String companyName = '',
+  String representative = '',
+}) async {
+  final digits = licenseBizNoDigits(bizNo);
+  if (digits.length != 10) throw Exception('사업자번호 10자리를 넣어 주세요.');
+  if (!isValidLicenseBizNo(digits)) {
+    throw Exception('사업자번호가 올바르지 않습니다. 다시 확인해 주세요.');
+  }
+  final repo = ref.read(businessLicenseRepositoryProvider);
+  final existing = await repo.findByBizNo(digits);
+  if (existing != null) return LicenseSaveResult(existing, created: false);
+  try {
+    final created = await repo.create(
+      user: user,
+      draft: BusinessLicense(
+        companyName: companyName.trim(),
+        bizNo: digits,
+        representative: representative.trim(),
+        source: 'manual',
+      ),
+    );
+    return LicenseSaveResult(created, created: true);
+  } on PostgrestException catch (e) {
+    final again = e.code == '23505' ? await repo.findByBizNo(digits) : null;
+    if (again == null) rethrow;
+    return LicenseSaveResult(again, created: false);
+  }
+}
+
 /// 보관함에 저장된 사업자등록증 사진·PDF 를 임시 파일로 받는다 (계약서 첨부로 다시 올리기 위해).
 Future<File> downloadLicenseFile(BusinessLicense l) async {
   final res = await http
