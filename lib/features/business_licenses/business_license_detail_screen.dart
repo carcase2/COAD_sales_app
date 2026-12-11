@@ -4,6 +4,7 @@ import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/cached_app_image.dart';
 import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/features/business_cards/business_card_widgets.dart';
+import 'package:coad_customer_calls/features/business_licenses/nts_status_badge.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
@@ -36,6 +37,38 @@ class _BusinessLicenseDetailScreenState
   bool _editing = false;
   bool _saving = false;
   bool _changed = false;
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 막 등록했거나 번호를 바꿔 아직 국세청 결과가 없으면 바로 조회
+    if (_l.ntsCheckedAt == null && licenseBizNoDigits(_l.bizNo).length == 10) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_recheck(silent: true));
+      });
+    }
+  }
+
+  Future<void> _recheck({bool silent = false}) async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      final l = await ref
+          .read(businessLicenseRepositoryProvider)
+          .recheckNts(_l);
+      if (!mounted) return;
+      setState(() {
+        _l = l;
+        _changed = true;
+      });
+      if (!silent) _snack('국세청 조회: ${ntsStatusText(l)}');
+    } catch (e) {
+      if (!silent) _snack(koreanErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -76,12 +109,16 @@ class _BusinessLicenseDetailScreenState
             ),
           );
       if (!mounted) return;
+      final bizChanged = saved.bizNo != _l.bizNo;
       setState(() {
         _l = saved;
         _editing = false;
         _changed = true;
       });
       _snack('저장했습니다.');
+      if (bizChanged && saved.bizNo.length == 10) {
+        unawaited(_recheck(silent: true));
+      }
     } catch (e) {
       final msg = koreanErrorMessage(e);
       _snack(
@@ -249,6 +286,8 @@ class _BusinessLicenseDetailScreenState
       ),
     );
     return [
+      _ntsCard(scheme, df),
+      const SizedBox(height: 8),
       row('상호', _l.companyName, copy: true),
       row('사업자번호', _l.bizNoText, copy: true),
       row('대표자', _l.representative),
@@ -264,6 +303,78 @@ class _BusinessLicenseDetailScreenState
         ].where((s) => s.isNotEmpty).join(' · '),
       ),
     ];
+  }
+
+  /// 국세청 상태: 배지 · 과세유형 · 조회 시각 · [다시 조회]
+  Widget _ntsCard(ColorScheme scheme, DateFormat df) {
+    final s = _l.ntsStatus;
+    final hasBizNo = licenseBizNoDigits(_l.bizNo).length == 10;
+    final color = s == null ? scheme.outline : ntsStatusColor(s);
+    final detail = [
+      if (_l.ntsTaxType.isNotEmpty) _l.ntsTaxType,
+      if (_l.ntsCheckedAt != null) '${df.format(_l.ntsCheckedAt!)} 조회',
+    ].join(' · ');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '국세청 상태',
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(width: 8),
+                    if (s != null)
+                      NtsStatusBadge(license: _l)
+                    else
+                      Text(
+                        _checking
+                            ? '조회 중…'
+                            : hasBizNo
+                            ? '조회 전'
+                            : '사업자번호 없음',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                  ],
+                ),
+                if (detail.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    detail,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (hasBizNo)
+            TextButton.icon(
+              onPressed: _checking ? null : () => unawaited(_recheck()),
+              icon: _checking
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('다시 조회'),
+            ),
+        ],
+      ),
+    );
   }
 
   List<Widget> _form() {

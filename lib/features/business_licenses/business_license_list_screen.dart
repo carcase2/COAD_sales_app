@@ -6,6 +6,7 @@ import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/widgets/cached_app_image.dart';
 import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_detail_screen.dart';
+import 'package:coad_customer_calls/features/business_licenses/nts_status_badge.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_register.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:file_picker/file_picker.dart';
@@ -293,6 +294,8 @@ class _BusinessLicenseListScreenState
                 _chip('전체', BusinessLicenseListFilter.all),
                 const SizedBox(width: 8),
                 _chip('내가 등록', BusinessLicenseListFilter.mine),
+                const SizedBox(width: 8),
+                _chip('휴·폐업', BusinessLicenseListFilter.inactive),
               ],
             ),
           ),
@@ -367,11 +370,21 @@ class _BusinessLicenseListScreenState
             child: ListTile(
               onTap: () => unawaited(_openDetail(l)),
               leading: BusinessLicenseThumb(license: l, size: 48),
-              title: Text(
-                l.displayName,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      l.displayName,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (l.ntsStatus != null) ...[
+                    const SizedBox(width: 6),
+                    NtsStatusBadge(license: l, dense: true),
+                  ],
+                ],
               ),
               subtitle: Text(
                 [

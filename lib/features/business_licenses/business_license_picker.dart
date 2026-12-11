@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_list_screen.dart';
+import 'package:coad_customer_calls/features/business_licenses/nts_status_badge.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,6 +79,35 @@ class _BusinessLicensePickerState
     }
   }
 
+  /// 휴업·폐업·미등록 업체면 한 번 확인받고 고른다.
+  Future<void> _pick(BusinessLicense l) async {
+    final s = l.ntsStatus;
+    if (s != null && s.isWarning) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('${ntsStatusText(l)} 업체입니다'),
+          content: Text(
+            '${l.displayName} (${l.bizNoText})\n'
+            '국세청 조회 결과 「${s.label}」 상태입니다. 그래도 이 업체로 진행할까요?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('다시 고르기'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('그래도 진행'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    if (mounted) Navigator.pop(context, l);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -140,9 +170,21 @@ class _BusinessLicensePickerState
                         margin: EdgeInsets.zero,
                         child: ListTile(
                           leading: BusinessLicenseThumb(license: l, size: 44),
-                          title: Text(
-                            l.displayName,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  l.displayName,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              if (l.ntsStatus != null) ...[
+                                const SizedBox(width: 6),
+                                NtsStatusBadge(license: l, dense: true),
+                              ],
+                            ],
                           ),
                           subtitle: Text(
                             [
@@ -164,7 +206,7 @@ class _BusinessLicensePickerState
                                   ),
                                 )
                               : null,
-                          onTap: () => Navigator.pop(context, l),
+                          onTap: () => unawaited(_pick(l)),
                         ),
                       );
                     },
