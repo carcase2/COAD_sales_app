@@ -48,6 +48,9 @@ class BusinessLicenseRepository {
     if (filter == BusinessLicenseListFilter.mine) {
       r = r.eq('created_by', user.id);
     }
+    if (filter == BusinessLicenseListFilter.inactive) {
+      r = r.inFilter('nts_status', const ['suspended', 'closed']);
+    }
     final words = query
         .toLowerCase()
         .replaceAll(RegExp(r'[,()%]'), ' ')
@@ -169,6 +172,27 @@ class BusinessLicenseRepository {
         .select()
         .single();
     return BusinessLicense.fromJson(row);
+  }
+
+  /// 국세청에 지금 다시 조회해 저장하고, 결과를 반영한 것을 돌려준다.
+  /// (새로 넣거나 번호를 바꾸면 서버가 자동으로 조회하고, 매주 월요일에도 전체를 다시 본다)
+  Future<BusinessLicense> recheckNts(BusinessLicense license) async {
+    if (license.id.isEmpty || licenseBizNoDigits(license.bizNo).length != 10) {
+      throw ApiException('사업자등록번호 10자리가 있어야 조회할 수 있습니다.');
+    }
+    final res = await _client.functions.invoke(
+      'check-business-status',
+      body: {
+        'ids': [license.id],
+      },
+    );
+    final data = res.data;
+    final items = data is Map ? data['items'] : null;
+    if (items is! List || items.isEmpty) {
+      final err = data is Map ? data['error'] : null;
+      throw ApiException(err == null ? '국세청 조회 결과가 없습니다.' : '국세청 조회 실패: $err');
+    }
+    return license.withNts(Map<String, dynamic>.from(items.first as Map));
   }
 
   Future<void> softDelete({

@@ -386,3 +386,6 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 
 [functions.ai-assistant]
 verify_jwt = false
+
+[functions.check-business-status]
+verify_jwt = false
