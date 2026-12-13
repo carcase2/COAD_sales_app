@@ -49,4 +49,11 @@ void main() {
     expect(NtsBizStatus.active.isWarning, isFalse);
     expect(NtsBizStatus.unregistered.isWarning, isTrue);
   });
+
+  test('사업자번호 검증번호로 오타를 걸러 낸다', () {
+    expect(isValidLicenseBizNo('120-81-47521'), isTrue);
+    expect(isValidLicenseBizNo('2208162517'), isTrue);
+    expect(isValidLicenseBizNo('1208147522'), isFalse);
+    expect(isValidLicenseBizNo('12081475'), isFalse);
+  });
 }
