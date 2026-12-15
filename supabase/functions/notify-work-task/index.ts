@@ -1,10 +1,10 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { GoogleAuth } from 'https://esm.sh/google-auth-library@9'
-import { workCommentMessage, workTaskMessage } from './message.ts'
+import { WAITING_STATUS, workCommentMessage, workTaskMessage } from './message.ts'
 
 const LAB_GROUPS = new Set(['연구소', '관리자'])
-const OPEN_NAMES = new Set(['접수', '진행중'])
+const OPEN_NAMES = new Set(['접수', '진행중', WAITING_STATUS])
 /** 연달아 바뀐 상태를 한 알림으로 모으려고 기다리는 시간. */
 const SETTLE_MS = 20_000
 

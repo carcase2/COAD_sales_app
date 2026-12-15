@@ -1,9 +1,12 @@
 // 업무 알림 문구 — 상태 전이(이전 → 지금)별로 나눈다. 네트워크 없는 순수 함수.
 
+/** 연구소 웹의 「결정대기(방치)」 — 지시한 사람의 결정이 나지 않아 멈춘 업무. */
+export const WAITING_STATUS = '결정대기(방치)'
+
 export type WorkTaskEvent = {
   kind: 'added' | 'status'
   title: string
-  /** 지금 상태 이름 (접수·진행중·완료·보류). */
+  /** 지금 상태 이름 (접수·진행중·결정대기(방치)·보류·완료). */
   status: string
   /** 바뀌기 전 상태 이름. 추가 알림이면 빈 값. */
   previousStatus: string
@@ -63,13 +66,15 @@ function headlineFor(event: WorkTaskEvent): string {
   }
   switch (status) {
     case '진행중':
-      if (previousStatus === '보류') return '업무 재개'
+      if (previousStatus === '보류' || previousStatus === WAITING_STATUS) return '업무 재개'
       if (previousStatus === '완료') return '업무 다시 진행'
       return '업무 시작'
     case '완료':
       return '업무 완료'
     case '보류':
       return '업무 보류'
+    case WAITING_STATUS:
+      return '업무 결정대기'
     case '접수':
       return previousStatus ? `업무 ${previousStatus} → 접수로 되돌림` : '업무 접수로 되돌림'
     default:

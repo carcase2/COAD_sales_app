@@ -2,7 +2,9 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const LAB_GROUPS = new Set(['연구소', '관리자'])
-const OPEN_STATUSES = ['접수', '진행중', '보류']
+/** 연구소 웹의 「결정대기(방치)」 — 지시한 사람의 결정이 나지 않아 멈춘 업무. */
+const WAITING_STATUS = '결정대기(방치)'
+const OPEN_STATUSES = ['접수', '진행중', WAITING_STATUS, '보류']
 
 type StatusRow = { id: string; name: string }
 type UserRow = {
@@ -34,6 +36,11 @@ function daysAgoKst(days: number): string {
   const date = new Date(Date.UTC(year, month - 1, day))
   date.setUTCDate(date.getUTCDate() - days)
   return date.toISOString().slice(0, 10)
+}
+
+/** 앱은 모르는 상태를 어느 목록에도 넣지 않는다 — 결정대기는 「할 일」에 보이게 접수로 보낸다. */
+function appStatus(name: string): string {
+  return name === WAITING_STATUS ? '접수' : name
 }
 
 function groupName(groups: UserRow['groups']): string {
@@ -277,7 +284,7 @@ async function loadBoard(admin: SupabaseClient, user: UserRow) {
         id: task.id,
         title: (task.title ?? '').toString(),
         detail: (task.detail ?? '').toString(),
-        status: idToName.get((task.status_id ?? '').toString()) ?? '',
+        status: appStatus(idToName.get((task.status_id ?? '').toString()) ?? ''),
         dueDate: (task.due_date ?? '').toString(),
         requester: personLabel((task.requester ?? '').toString(), names),
         createdAt: (task.created_at ?? '').toString(),
