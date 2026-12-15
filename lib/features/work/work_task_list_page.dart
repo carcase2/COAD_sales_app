@@ -5,7 +5,7 @@ import 'package:coad_customer_calls/models/work_task.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 
-enum WorkListView { open, held, done }
+enum WorkListView { open, waiting, held, done }
 
 /// 업무 목록 — 달력과 따로 본다. 남은 일은 기한 묶음, 완료는 끝낸 날 묶음.
 class WorkTaskListPage extends StatefulWidget {
@@ -55,6 +55,7 @@ class _WorkTaskListPageState extends State<WorkTaskListPage> {
   List<WorkTask> _rows(WorkTaskBoard board, WorkListView view) {
     final source = switch (view) {
       WorkListView.open => board.remaining,
+      WorkListView.waiting => board.waiting,
       WorkListView.held => board.held,
       WorkListView.done => board.recentDone,
     };
@@ -111,18 +112,27 @@ class _WorkTaskListPageState extends State<WorkTaskListPage> {
       children: [
         SegmentedButton<WorkListView>(
           showSelectedIcon: false,
+          style: const ButtonStyle(
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 4),
+            ),
+          ),
           segments: [
             ButtonSegment(
               value: WorkListView.open,
-              label: Text('할 일 ${counts[WorkListView.open]}'),
+              label: _SegmentLabel('할 일 ${counts[WorkListView.open]}'),
+            ),
+            ButtonSegment(
+              value: WorkListView.waiting,
+              label: _SegmentLabel('결정대기 ${counts[WorkListView.waiting]}'),
             ),
             ButtonSegment(
               value: WorkListView.held,
-              label: Text('보류 ${counts[WorkListView.held]}'),
+              label: _SegmentLabel('보류 ${counts[WorkListView.held]}'),
             ),
             ButtonSegment(
               value: WorkListView.done,
-              label: Text('완료 ${counts[WorkListView.done]}'),
+              label: _SegmentLabel('완료 ${counts[WorkListView.done]}'),
             ),
           ],
           selected: {_view},
@@ -225,6 +235,18 @@ class _WorkTaskListPageState extends State<WorkTaskListPage> {
             ],
           ],
         ];
+      case WorkListView.waiting:
+        return [
+          WorkSectionHeader(
+            label: '지시자 결정 필요',
+            count: rows.length,
+            color: workWaitingColor(scheme),
+          ),
+          for (final task in rows) ...[
+            widget.card(task),
+            const SizedBox(height: 8),
+          ],
+        ];
       case WorkListView.held:
         return [
           WorkSectionHeader(
@@ -274,8 +296,20 @@ class _WorkTaskListPageState extends State<WorkTaskListPage> {
         WorkTaskScope.requested => '내가 요청한 할 일이 없습니다.',
         WorkTaskScope.all => '남은 할 일이 없습니다.',
       },
+      WorkListView.waiting => '결정을 기다리는 업무가 없습니다.',
       WorkListView.held => '보류한 업무가 없습니다.',
       WorkListView.done => '최근 2주 완료한 업무가 없습니다.',
     };
   }
+}
+
+/// 칸이 넷이라 좁은 화면에서는 글자를 줄여 한 줄로 둔다.
+class _SegmentLabel extends StatelessWidget {
+  const _SegmentLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
 }

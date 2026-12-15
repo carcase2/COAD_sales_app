@@ -90,6 +90,7 @@ void main() {
         _task('3', due: '2026-11-09'),
         _task('4'),
         _task('5', status: '완료', completed: '2026-11-07'),
+        _task('6', status: workWaitingStatus, due: '2026-11-01'),
       ],
     );
     await tester.pumpWidget(
@@ -110,6 +111,11 @@ void main() {
     expect(find.text('기한 지남'), findsOneWidget);
     expect(find.text('오늘 마감'), findsOneWidget);
     expect(find.text('이번 주'), findsOneWidget);
+    expect(find.text('card 6'), findsNothing);
+    await tester.tap(find.text('결정대기 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('지시자 결정 필요'), findsOneWidget);
+    expect(find.text('card 6'), findsOneWidget);
     await tester.tap(find.text('완료 1'));
     await tester.pumpAndSettle();
     expect(find.text('오늘 완료'), findsOneWidget);

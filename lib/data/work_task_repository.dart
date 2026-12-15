@@ -132,7 +132,8 @@ class WorkTaskRepository {
     String userId,
     Map<String, dynamic> body,
   ) async {
-    final payload = {'userId': userId, ...body};
+    // 이 표시가 없으면(예전 앱) 서버가 결정대기를 「보류」로 바꿔 보낸다.
+    final payload = {'userId': userId, 'waitingStatus': true, ...body};
     try {
       final res = await _client.functions.invoke('work-tasks', body: payload);
       final data = _asMap(res.data);

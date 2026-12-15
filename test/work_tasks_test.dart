@@ -51,6 +51,29 @@ void main() {
     expect(board.held.first.canStart, isTrue);
   });
 
+  test('결정대기는 남은 업무·보류와 섞지 않고 따로 모은다', () {
+    final board = WorkTaskBoard(
+      today: '2026-12-15',
+      assignees: const [],
+      tasks: [
+        _task(id: '1', title: '접수건', status: '접수', due: '2026-12-01'),
+        _task(id: '2', title: '보류건', status: '보류'),
+        _task(id: '3', title: '대기건', status: '결정대기(방치)', due: '2026-12-01'),
+      ],
+    );
+    expect(board.remaining.map((task) => task.title), ['접수건']);
+    expect(board.held.map((task) => task.title), ['보류건']);
+    expect(board.waiting.map((task) => task.title), ['대기건']);
+    expect(board.overdueCount, 1);
+    final waiting = board.waiting.single;
+    expect(waiting.canStart && waiting.canHold && waiting.canComplete, isTrue);
+    expect(waiting.canReceive, isTrue);
+    expect(waiting.canWait, isFalse);
+    expect(board.remaining.single.canWait, isTrue);
+    expect(board.held.single.canWait, isTrue);
+    expect(_task(id: 'x', title: 'x', status: '완료').canWait, isFalse);
+  });
+
   test('담당과 중요도로 거르고 담당자별로 묶는다', () {
     const people = [
       WorkAssignee(email: 'a@coad.co.kr', name: '김경덕'),
@@ -243,7 +266,11 @@ void main() {
     expect(board.undo?.isValid, isTrue);
     expect(board.undo?.status, '접수');
     expect(
-      WorkTaskBoard.fromJson({'today': '', 'tasks': const [], 'assignees': const []}).undo,
+      WorkTaskBoard.fromJson({
+        'today': '',
+        'tasks': const [],
+        'assignees': const [],
+      }).undo,
       isNull,
     );
 
@@ -252,4 +279,3 @@ void main() {
     expect(_task(id: 'x', title: 'x', status: '접수').canReceive, isFalse);
   });
 }
-

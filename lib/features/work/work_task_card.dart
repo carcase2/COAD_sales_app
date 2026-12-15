@@ -37,7 +37,11 @@ class WorkTaskCard extends StatelessWidget {
     final done = task.isDone;
     final group = workTaskGroup(task.dueDate, today);
     final urgent = !done && task.priorityName == '특급';
-    final overdue = !done && !task.isHeld && group == WorkTaskGroup.overdue;
+    final overdue =
+        !done &&
+        !task.isHeld &&
+        !task.isWaiting &&
+        group == WorkTaskGroup.overdue;
     final stripe = workTaskAssigneeColors(task, assigneeColors);
     final people = visibleTaskAssignees(
       task,
@@ -217,7 +221,12 @@ Color workHeldColor(ColorScheme scheme) => scheme.brightness == Brightness.dark
     ? const Color(0xFFF2B95C)
     : const Color(0xFFB26A00);
 
-/// 지금 상태 — 할 일 · 진행중 · 보류 · 완료.
+Color workWaitingColor(ColorScheme scheme) =>
+    scheme.brightness == Brightness.dark
+    ? const Color(0xFFFF9E80)
+    : const Color(0xFFC2410C);
+
+/// 지금 상태 — 할 일 · 진행중 · 결정대기 · 보류 · 완료.
 class WorkStatusBadge extends StatelessWidget {
   const WorkStatusBadge({super.key, required this.task});
 
@@ -229,6 +238,11 @@ class WorkStatusBadge extends StatelessWidget {
     final (label, color, icon) = switch (task.status) {
       '진행중' => ('진행중', scheme.primary, Icons.play_arrow_rounded),
       '보류' => ('보류', workHeldColor(scheme), Icons.pause_rounded),
+      workWaitingStatus => (
+        '결정대기',
+        workWaitingColor(scheme),
+        Icons.back_hand_outlined,
+      ),
       '완료' => (
         task.completedDate.length >= 10
             ? '완료 ${_monthDay(task.completedDate)}'

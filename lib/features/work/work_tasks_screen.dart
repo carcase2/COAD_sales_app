@@ -313,12 +313,13 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     );
   }
 
-  /// 달력이 중심 — 위에 남은 일 요약, 아래에 보류·완료 바로가기.
+  /// 달력이 중심 — 위에 남은 일 요약, 아래에 결정대기·보류·완료 바로가기.
   Widget _calendarHome(WorkTaskBoard board) {
     final scheme = Theme.of(context).colorScheme;
     final month = _monthAnchor ?? board.today;
     final open = _open(board);
     final counts = workTaskGroupCounts(open, board.today);
+    final waiting = _filter(board, board.waiting).length;
     final held = _filter(board, board.held).length;
     final done = _filter(board, board.recentDone).length;
     return ListView(
@@ -391,6 +392,16 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
           children: [
             Expanded(
               child: _ShortcutTile(
+                icon: Icons.back_hand_outlined,
+                label: '결정대기',
+                count: waiting,
+                color: workWaitingColor(scheme),
+                onTap: () => _openList(view: WorkListView.waiting),
+              ),
+            ),
+            const SizedBox(width: AppTokens.spaceSm),
+            Expanded(
+              child: _ShortcutTile(
                 icon: Icons.pause_circle_outline_rounded,
                 label: '보류',
                 count: held,
@@ -398,7 +409,11 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
                 onTap: () => _openList(view: WorkListView.held),
               ),
             ),
-            const SizedBox(width: AppTokens.spaceSm),
+          ],
+        ),
+        const SizedBox(height: AppTokens.spaceSm),
+        Row(
+          children: [
             Expanded(
               child: _ShortcutTile(
                 icon: Icons.check_circle_outline_rounded,
@@ -591,6 +606,7 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     'start' => '시작',
     'complete' => '완료',
     'hold' => '보류',
+    'wait' => '결정대기',
     'receive' => '접수로 되돌림',
     _ => '변경',
   };
@@ -696,6 +712,7 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
           colors: () => _assigneeColors(_board),
           onStart: () => _changeById(id, 'start'),
           onHold: () => _changeById(id, 'hold'),
+          onWait: () => _changeById(id, 'wait'),
           onComplete: () => _changeById(id, 'complete'),
           onReceive: () => _changeById(id, 'receive'),
           onEdit: () => unawaited(_edit(id)),
@@ -850,7 +867,7 @@ class _FocusTile extends StatelessWidget {
   }
 }
 
-/// 달력 아래 바로가기 — 보류 · 최근 완료 · 전체 목록.
+/// 달력 아래 바로가기 — 결정대기 · 보류 · 최근 완료 · 전체 목록.
 class _ShortcutTile extends StatelessWidget {
   const _ShortcutTile({
     required this.icon,
@@ -910,6 +927,7 @@ class _WorkDetailPage extends StatefulWidget {
     required this.colors,
     required this.onStart,
     required this.onHold,
+    required this.onWait,
     required this.onComplete,
     required this.onReceive,
     required this.onEdit,
@@ -924,6 +942,7 @@ class _WorkDetailPage extends StatefulWidget {
   final Map<String, Color> Function() colors;
   final VoidCallback onStart;
   final VoidCallback onHold;
+  final VoidCallback onWait;
   final VoidCallback onComplete;
   final VoidCallback onReceive;
   final VoidCallback onEdit;
@@ -1023,6 +1042,7 @@ class _WorkDetailPageState extends State<_WorkDetailPage> {
           assigneeColors: widget.colors(),
           onStart: task.canStart ? widget.onStart : null,
           onHold: task.canHold ? widget.onHold : null,
+          onWait: task.canWait ? widget.onWait : null,
           onComplete: task.canComplete ? widget.onComplete : null,
           onReceive: task.canReceive ? widget.onReceive : null,
           onEdit: widget.onEdit,
@@ -1047,6 +1067,7 @@ class _WorkDetailBody extends StatelessWidget {
     required this.assigneeColors,
     this.onStart,
     this.onHold,
+    this.onWait,
     this.onComplete,
     this.onReceive,
     this.onEdit,
@@ -1065,6 +1086,7 @@ class _WorkDetailBody extends StatelessWidget {
   final Map<String, Color> assigneeColors;
   final VoidCallback? onStart;
   final VoidCallback? onHold;
+  final VoidCallback? onWait;
   final VoidCallback? onComplete;
   final VoidCallback? onReceive;
   final VoidCallback? onEdit;
@@ -1309,7 +1331,10 @@ class _WorkDetailBody extends StatelessWidget {
                 ),
               ),
             ),
-          if (onStart != null || onHold != null || onComplete != null)
+          if (onStart != null ||
+              onWait != null ||
+              onHold != null ||
+              onComplete != null)
             SafeArea(
               top: false,
               child: Padding(
@@ -1320,57 +1345,77 @@ class _WorkDetailBody extends StatelessWidget {
                   AppTokens.spaceMd,
                 ),
                 child: Row(
+                  spacing: AppTokens.spaceSm,
                   children: [
                     if (onStart != null)
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: busy ? null : onStart,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(
-                              0,
-                              AppTokens.minTouchTarget,
-                            ),
-                          ),
-                          child: const Text('시작'),
-                        ),
+                      _StatusButton(
+                        label: '시작',
+                        onPressed: busy ? null : onStart,
                       ),
-                    if (onHold != null) ...[
-                      if (onStart != null)
-                        const SizedBox(width: AppTokens.spaceSm),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: busy ? null : onHold,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(
-                              0,
-                              AppTokens.minTouchTarget,
-                            ),
-                          ),
-                          child: const Text('보류'),
-                        ),
+                    if (onWait != null)
+                      _StatusButton(
+                        label: '결정대기',
+                        onPressed: busy ? null : onWait,
                       ),
-                    ],
-                    if (onComplete != null) ...[
-                      const SizedBox(width: AppTokens.spaceSm),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: busy ? null : onComplete,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(
-                              0,
-                              AppTokens.minTouchTarget,
-                            ),
-                          ),
-                          child: const Text('완료 처리'),
-                        ),
+                    if (onHold != null)
+                      _StatusButton(
+                        label: '보류',
+                        onPressed: busy ? null : onHold,
                       ),
-                    ],
+                    if (onComplete != null)
+                      _StatusButton(
+                        label: '완료 처리',
+                        filled: true,
+                        onPressed: busy ? null : onComplete,
+                      ),
                   ],
                 ),
               ),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// 상세 아래 상태 버튼 — 최대 넷이라 글자가 넘치면 줄여 한 줄로 둔다.
+class _StatusButton extends StatelessWidget {
+  const _StatusButton({
+    required this.label,
+    required this.onPressed,
+    this.filled = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = Size(0, AppTokens.minTouchTarget);
+    const padding = EdgeInsets.symmetric(horizontal: 6);
+    final child = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(label, maxLines: 1),
+    );
+    return Expanded(
+      child: filled
+          ? FilledButton(
+              onPressed: onPressed,
+              style: FilledButton.styleFrom(
+                minimumSize: size,
+                padding: padding,
+              ),
+              child: child,
+            )
+          : OutlinedButton(
+              onPressed: onPressed,
+              style: OutlinedButton.styleFrom(
+                minimumSize: size,
+                padding: padding,
+              ),
+              child: child,
+            ),
     );
   }
 }
