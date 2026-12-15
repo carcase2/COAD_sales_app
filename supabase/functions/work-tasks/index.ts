@@ -38,9 +38,12 @@ function daysAgoKst(days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-/** 앱은 모르는 상태를 어느 목록에도 넣지 않는다 — 결정대기는 「할 일」에 보이게 접수로 보낸다. */
+/**
+ * 앱은 모르는 상태를 어느 목록에도 넣지 않는다.
+ * 결정대기는 남은 업무 건수에서 빼기로 해서, 건수에 안 들어가는 「보류」로 보낸다.
+ */
 function appStatus(name: string): string {
-  return name === WAITING_STATUS ? '접수' : name
+  return name === WAITING_STATUS ? '보류' : name
 }
 
 function groupName(groups: UserRow['groups']): string {

@@ -4,7 +4,7 @@ import { GoogleAuth } from 'https://esm.sh/google-auth-library@9'
 import { WAITING_STATUS, workCommentMessage, workTaskMessage } from './message.ts'
 
 const LAB_GROUPS = new Set(['연구소', '관리자'])
-const OPEN_NAMES = new Set(['접수', '진행중', WAITING_STATUS])
+const OPEN_NAMES = new Set(['접수', '진행중'])
 /** 연달아 바뀐 상태를 한 알림으로 모으려고 기다리는 시간. */
 const SETTLE_MS = 20_000
 
@@ -240,6 +240,9 @@ serve(async (req) => {
       const openIds = ((statuses ?? []) as Array<{ id: string; name: string }>)
         .filter((row) => OPEN_NAMES.has(row.name))
         .map((row) => row.id)
+      const waitingId = ((statuses ?? []) as Array<{ id: string; name: string }>).find(
+        (row) => row.name === WAITING_STATUS,
+      )?.id
       const { data: deptRows } = await admin
         .from('departments')
         .select('id')
@@ -264,6 +267,18 @@ serve(async (req) => {
       const claimed = await claimDedupe(admin, `morning:${today}`)
       if (!claimed) return json({ success: true, skipped: 'already-sent', today })
 
+      // 결정대기는 남은 업무에 넣지 않고 따로 한 줄로 알린다.
+      let waiting = 0
+      if (waitingId) {
+        const { count, error: waitingError } = await admin
+          .from('tasks')
+          .select('id', { count: 'exact', head: true })
+          .eq('department_id', deptId)
+          .eq('status_id', waitingId)
+        if (waitingError) console.error('waiting count:', waitingError)
+        waiting = count ?? 0
+      }
+
       const preview = (list: Array<{ title?: string; due_date?: string | null }>) =>
         list
           .slice(0, 5)
@@ -278,6 +293,7 @@ serve(async (req) => {
         overdue > 0 ? `기한 지남 ${overdue}건` : '',
         dueToday.length > 0 ? `오늘 마감 ${dueToday.length}건` : '',
         preview(rows),
+        waiting > 0 ? `결정대기 ${waiting}건 (별도)` : '',
       ]
         .filter(Boolean)
         .join('\n')
