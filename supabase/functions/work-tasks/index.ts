@@ -39,11 +39,11 @@ function daysAgoKst(days: number): string {
 }
 
 /**
- * 앱은 모르는 상태를 어느 목록에도 넣지 않는다.
- * 결정대기는 남은 업무 건수에서 빼기로 해서, 건수에 안 들어가는 「보류」로 보낸다.
+ * v1.21.17 부터 앱이 `waitingStatus: true` 를 보내면 결정대기를 그대로 준다.
+ * 예전 앱은 모르는 상태를 어느 목록에도 넣지 않으므로, 건수에 안 들어가는 「보류」로 보낸다.
  */
-function appStatus(name: string): string {
-  return name === WAITING_STATUS ? '보류' : name
+function appStatus(name: string, knowsWaiting: boolean): string {
+  return name === WAITING_STATUS && !knowsWaiting ? '보류' : name
 }
 
 function groupName(groups: UserRow['groups']): string {
@@ -228,7 +228,7 @@ function myEmail(
   return named?.email ?? (direct || null)
 }
 
-async function loadBoard(admin: SupabaseClient, user: UserRow) {
+async function loadBoard(admin: SupabaseClient, user: UserRow, knowsWaiting: boolean) {
   const statuses = await statusMap(admin)
   const openIds = OPEN_STATUSES.map((name) => statuses.get(name)).filter(
     (id): id is string => Boolean(id),
@@ -287,7 +287,7 @@ async function loadBoard(admin: SupabaseClient, user: UserRow) {
         id: task.id,
         title: (task.title ?? '').toString(),
         detail: (task.detail ?? '').toString(),
-        status: appStatus(idToName.get((task.status_id ?? '').toString()) ?? ''),
+        status: appStatus(idToName.get((task.status_id ?? '').toString()) ?? '', knowsWaiting),
         dueDate: (task.due_date ?? '').toString(),
         requester: personLabel((task.requester ?? '').toString(), names),
         createdAt: (task.created_at ?? '').toString(),
@@ -307,6 +307,7 @@ serve(async (req) => {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
     const userId = (body.userId ?? '').toString().trim()
     const action = (body.action ?? 'list').toString().trim()
+    const knowsWaiting = body.waitingStatus === true
     if (!userId) return json({ ok: false, error: '계정을 확인할 수 없습니다.' }, 400)
 
     const admin = createClient(
@@ -317,7 +318,7 @@ serve(async (req) => {
     if (!user) return json({ ok: false, error: '연구소와 관리자만 업무를 볼 수 있습니다.' }, 403)
 
     if (action === 'list') {
-      return json(await loadBoard(admin, user))
+      return json(await loadBoard(admin, user, knowsWaiting))
     }
 
     const statuses = await statusMap(admin)
@@ -365,7 +366,7 @@ serve(async (req) => {
         completed_date: null,
       })
       if (error) throw error
-      return json(await loadBoard(admin, user))
+      return json(await loadBoard(admin, user, knowsWaiting))
     }
 
     const taskId = (body.taskId ?? '').toString().trim()
@@ -444,10 +445,10 @@ serve(async (req) => {
       }
       // requester: NOT NULL — 빈 값은 '' (웹 「요청자 없음」).
       if (typeof body.requester === 'string') patch.requester = body.requester.trim()
-      if (Object.keys(patch).length === 0) return json(await loadBoard(admin, user))
+      if (Object.keys(patch).length === 0) return json(await loadBoard(admin, user, knowsWaiting))
       const { error: updateError } = await admin.from('tasks').update(patch).eq('id', taskId)
       if (updateError) throw updateError
-      return json(await loadBoard(admin, user))
+      return json(await loadBoard(admin, user, knowsWaiting))
     }
 
     if (action === 'restore') {
@@ -468,7 +469,7 @@ serve(async (req) => {
         })
         .eq('id', taskId)
       if (restoreError) throw restoreError
-      return json(await loadBoard(admin, user))
+      return json(await loadBoard(admin, user, knowsWaiting))
     }
 
     const nextName =
@@ -478,13 +479,15 @@ serve(async (req) => {
           ? '완료'
           : action === 'hold'
             ? '보류'
-            : action === 'receive'
-              ? '접수'
-              : ''
+            : action === 'wait'
+              ? WAITING_STATUS
+              : action === 'receive'
+                ? '접수'
+                : ''
     if (!nextName) return json({ ok: false, error: '알 수 없는 동작입니다.' }, 400)
     const nextId = statuses.get(nextName)
     if (!nextId) return json({ ok: false, error: `${nextName} 상태를 찾지 못했습니다.` }, 500)
-    if (current.status_id === nextId) return json(await loadBoard(admin, user))
+    if (current.status_id === nextId) return json(await loadBoard(admin, user, knowsWaiting))
 
     // 앱의 「실행 취소」가 그대로 되돌릴 수 있게 바꾸기 전 값을 같이 돌려준다.
     const idToStatus = new Map<string, string>()
@@ -509,7 +512,7 @@ serve(async (req) => {
     }
     const { error: updateError } = await admin.from('tasks').update(patch).eq('id', taskId)
     if (updateError) throw updateError
-    return json({ ...(await loadBoard(admin, user)), undo })
+    return json({ ...(await loadBoard(admin, user, knowsWaiting)), undo })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error('work-tasks error:', message)

@@ -37,6 +37,9 @@ Map<String, int> workAssigneeColorSlots(Iterable<String> keys) {
   return slots;
 }
 
+/// 지시한 사람의 결정이 나지 않아 멈춘 업무. 남은 업무 건수에 넣지 않고 따로 모은다.
+const workWaitingStatus = '결정대기(방치)';
+
 /// 연구소 업무 (`tasks`) 한 건. 완료는 목록에 넣지 않는다.
 class WorkTask {
   const WorkTask({
@@ -71,18 +74,22 @@ class WorkTask {
 
   bool get isHeld => status == '보류';
 
+  bool get isWaiting => status == workWaitingStatus;
+
   bool get isDone => status == '완료';
 
   bool get isOpen => status == '접수' || status == '진행중';
 
-  bool get canStart => status == '접수' || status == '보류';
+  bool get canStart => status == '접수' || isHeld || isWaiting;
 
-  bool get canHold => status == '접수' || status == '진행중';
+  bool get canHold => isOpen || isWaiting;
 
-  bool get canComplete => status == '접수' || status == '진행중' || status == '보류';
+  bool get canWait => isOpen || isHeld;
 
-  /// 연구소 웹 「접수로」 — 시작했거나 보류·완료한 업무를 다시 접수로.
-  bool get canReceive => status == '진행중' || status == '보류' || status == '완료';
+  bool get canComplete => isOpen || isHeld || isWaiting;
+
+  /// 연구소 웹 「접수로」 — 시작했거나 멈췄거나 완료한 업무를 다시 접수로.
+  bool get canReceive => status == '진행중' || isHeld || isWaiting || isDone;
 
   WorkTask withRequester(String value) => WorkTask(
     id: id,
@@ -585,7 +592,7 @@ class WorkTaskBoard {
   /// 업무 요청인과 같은 표기의 내 이름.
   final String? myName;
 
-  /// 방금 바꾼 상태를 되돌릴 값 — 시작·완료·보류·접수로 응답에만 있다.
+  /// 방금 바꾼 상태를 되돌릴 값 — 시작·완료·보류·결정대기·접수로 응답에만 있다.
   final WorkTaskUndo? undo;
 
   List<WorkTask> get remaining {
@@ -596,6 +603,12 @@ class WorkTaskBoard {
 
   List<WorkTask> get held {
     final rows = tasks.where((task) => task.isHeld).toList();
+    rows.sort((a, b) => compareWorkTasks(a, b, today));
+    return rows;
+  }
+
+  List<WorkTask> get waiting {
+    final rows = tasks.where((task) => task.isWaiting).toList();
     rows.sort((a, b) => compareWorkTasks(a, b, today));
     return rows;
   }
