@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="coad_widget_bg">#FF14161C</color>
+    <color name="coad_widget_text">#FFF3F4F6</color>
+    <color name="coad_widget_sub">#FF9CA3AF</color>
+    <color name="coad_widget_brand">#FF8B85FF</color>
+    <color name="coad_widget_alert">#FFFB7185</color>
+    <color name="coad_widget_follow">#FF34D399</color>
+    <color name="coad_widget_intake">#FFFBBF24</color>
+    <color name="coad_widget_tile_brand">#338B85FF</color>
+    <color name="coad_widget_tile_alert">#33FB7185</color>
+    <color name="coad_widget_tile_follow">#3334D399</color>
+    <color name="coad_widget_tile_intake">#33FBBF24</color>
+</resources>

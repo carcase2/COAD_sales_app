@@ -472,6 +472,7 @@ class SalesCallsRepository {
     bool calendarFull = false,
     bool cacheLocally = true,
     bool fullDetail = false,
+    String? assignedTo,
   }) async {
     final batch = await _fetchCallsBatch(
       date: date,
@@ -494,6 +495,7 @@ class SalesCallsRepository {
       calendarFull: calendarFull,
       cacheLocally: cacheLocally,
       fullDetail: fullDetail,
+      assignedTo: assignedTo,
     );
     return (
       items: batch.items,
@@ -596,6 +598,8 @@ class SalesCallsRepository {
     bool cacheLocally = true,
     bool fullDetail = false,
     List<TempManagerOverride>? overrides,
+    /// DB `assigned_to` 가 이 이름인 건만 (서버에서 거른다).
+    String? assignedTo,
   }) async {
     try {
       final resolvedOverrides = overrides ?? await _prepareListFetchContext();
@@ -613,6 +617,10 @@ class SalesCallsRepository {
       PostgrestFilterBuilder<List<Map<String, dynamic>>> queryBuilder = _client
           .from('sales_calls')
           .select(selectStr);
+      final assignee = assignedTo?.trim() ?? '';
+      if (assignee.isNotEmpty) {
+        queryBuilder = queryBuilder.eq('assigned_to', assignee);
+      }
 
       final updatedStartYmd = updatedAtRangeStartYmd;
       if (followDate != null) {

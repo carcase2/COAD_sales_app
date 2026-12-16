@@ -45,6 +45,9 @@ enum ListQueryMode {
 
   /// 예정일이 오늘보다 과거인 미종료 팔로우.
   overdueFollow,
+
+  /// 진행 중(미결정) 현장 전체 — 접수일 무관. [serverAssignee]가 있으면 그 담당만.
+  openSites,
 }
 
 class SalesCallListScreen extends ConsumerStatefulWidget {
@@ -58,6 +61,7 @@ class SalesCallListScreen extends ConsumerStatefulWidget {
     this.selectedAssignee,
     this.onAssigneeChanged,
     this.assigneeScrollNonce,
+    this.serverAssignee,
   });
 
   final ListQueryMode mode;
@@ -76,6 +80,9 @@ class SalesCallListScreen extends ConsumerStatefulWidget {
 
   /// 페이저 날짜·담당자 변경 시 담당자 칩이 보이도록 가로 스크롤.
   final int? assigneeScrollNonce;
+
+  /// [ListQueryMode.openSites] — DB `assigned_to` 로 서버에서 거를 담당자 (홈 화면 위젯).
+  final String? serverAssignee;
 
   @override
   ConsumerState<SalesCallListScreen> createState() =>
@@ -366,6 +373,8 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
       case ListQueryMode.overdueFollow:
         if (isClosedForFollow(c.statusId)) return false;
         return isFollowOverdue(c.followCalendarDateKey, todayYmdSeoul());
+      case ListQueryMode.openSites:
+        return !isClosedForFollow(c.statusId);
       default:
         return true;
     }
@@ -401,7 +410,8 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
         widget.mode != ListQueryMode.followRange &&
         widget.mode != ListQueryMode.pendingUncalled &&
         widget.mode != ListQueryMode.updatedRange &&
-        widget.mode != ListQueryMode.overdueFollow) {
+        widget.mode != ListQueryMode.overdueFollow &&
+        widget.mode != ListQueryMode.openSites) {
       try {
         final cacheDate = switch (widget.mode) {
           ListQueryMode.today => widget.date ?? todayYmdSeoul(),
@@ -414,6 +424,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
           ListQueryMode.followRange => null,
           ListQueryMode.updatedRange => null,
           ListQueryMode.overdueFollow => null,
+          ListQueryMode.openSites => null,
         };
         final cacheIncompleteOnly =
             widget.mode == ListQueryMode.incomplete ||
@@ -618,6 +629,15 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
           limit: _pageSize,
           offset: offset,
         );
+      case ListQueryMode.openSites:
+        return repo.fetchCallsPage(
+          incompleteOnly: true,
+          excludeSimpleInquiries: true,
+          includeCallHistory: false,
+          assignedTo: widget.serverAssignee,
+          limit: _pageSize,
+          offset: offset,
+        );
     }
   }
 
@@ -667,6 +687,9 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
         return '업데이트 ${formatYmdFlowLabelKo(start)} ~ ${formatYmdFlowLabelKo(end)}';
       case ListQueryMode.overdueFollow:
         return '지연 팔로우';
+      case ListQueryMode.openSites:
+        final who = widget.serverAssignee?.trim() ?? '';
+        return who.isEmpty ? '진행 중 현장' : '$who 진행 중 현장';
     }
   }
 
@@ -872,6 +895,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
         ListQueryMode.incomplete ||
         ListQueryMode.pendingUncalled => '처리할 미통화가 없습니다.',
         ListQueryMode.overdueFollow => '지연된 팔로우가 없습니다.',
+        ListQueryMode.openSites => '진행 중인 현장이 없습니다.',
         ListQueryMode.today => '오늘 접수가 아직 없습니다.',
         ListQueryMode.completedToday => '오늘 완료된 건이 없습니다.',
         _ => '목록이 비어 있습니다.',

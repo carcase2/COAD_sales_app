@@ -105,6 +105,14 @@ final pendingConsultationLaunchProvider =
 /// 홈으로 돌아갈 때 열 부서 페이지(0 영업 · 1 고객지원 · 2 고수). 소비 후 null.
 final pendingHomeDeptPageIndexProvider = StateProvider<int?>((ref) => null);
 
+/// 홈 화면 위젯의 숫자를 눌러 앱이 열렸을 때 — [HomeHubScreen]이 해당 목록을 연다. 소비 후 null.
+/// [target]은 `HomeWidgetService.target*`, [mine]이 false면 팀 전체(담당자 고르지 않음).
+typedef HomeWidgetLaunch = ({String target, bool mine});
+
+final pendingHomeWidgetLaunchProvider = StateProvider<HomeWidgetLaunch?>(
+  (ref) => null,
+);
+
 /// 증가하면 [MainTabScreen]이 홈 탭을 연다.
 final requestSelectHomeTabTickProvider = StateProvider<int>((ref) => 0);
 
