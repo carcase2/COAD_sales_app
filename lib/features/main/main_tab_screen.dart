@@ -52,11 +52,13 @@ import 'package:coad_customer_calls/models/app_user.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/providers/app_update_provider.dart';
 import 'package:coad_customer_calls/services/app_update_service.dart';
+import 'package:coad_customer_calls/services/home_widget_service.dart';
 import 'package:coad_customer_calls/services/notification_service.dart';
 import 'package:coad_customer_calls/services/usage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:table_calendar/table_calendar.dart';
 
@@ -94,10 +96,12 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
 
   RealtimeChannel? _issuanceCompletionWatchChannel;
   Timer? _issuanceCompletionDebounce;
+  StreamSubscription<Uri?>? _homeWidgetClickSub;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _startHomeWidgetBridge();
     // 1. Handle deep link if app was opened via notification (Cold Start)
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       unawaited(NotificationService.handleInitialMessage());
@@ -171,6 +175,55 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
     }
   }
 
+  /// 휴대폰 홈 화면 위젯 — 눌러서 열렸는지 확인하고, 숫자를 다시 넘긴다.
+  void _startHomeWidgetBridge() {
+    unawaited(() async {
+      await HomeWidgetService.init();
+      try {
+        final uri = await HomeWidget.initiallyLaunchedFromHomeWidget();
+        _onHomeWidgetLaunch(uri);
+      } catch (e) {
+        debugPrint('홈 위젯 시작 주소 확인 실패: $e');
+      }
+    }());
+    try {
+      _homeWidgetClickSub = HomeWidget.widgetClicked.listen(
+        _onHomeWidgetLaunch,
+        onError: (Object e) => debugPrint('홈 위젯 클릭 수신 실패: $e'),
+      );
+    } catch (e) {
+      debugPrint('홈 위젯 클릭 구독 실패: $e');
+    }
+    // 홈 첫 조회와 겹치지 않게 조금 뒤에 센다.
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      _refreshHomeWidget();
+    });
+  }
+
+  void _refreshHomeWidget({Duration minInterval = Duration.zero}) {
+    unawaited(
+      HomeWidgetService.refresh(
+        userName: ref.read(authControllerProvider)?.name,
+        minInterval: minInterval,
+      ),
+    );
+  }
+
+  void _onHomeWidgetLaunch(Uri? uri) {
+    if (uri == null || !mounted) return;
+    final target = HomeWidgetService.targetFromUri(uri);
+    // 「로그인 필요」 등 목록이 없는 곳을 누르면 앱만 연다.
+    if (target == null || !HomeWidgetService.listTargets.contains(target)) {
+      return;
+    }
+    ref.read(pendingHomeWidgetLaunchProvider.notifier).state = (
+      target: target,
+      mine: !HomeWidgetService.isTeamUri(uri),
+    );
+    ref.read(requestSelectHomeTabTickProvider.notifier).state++;
+  }
+
   void _trackAppOpen(AppUser user) {
     unawaited(UsageService.recordAppOpen(userId: user.id, userName: user.name));
   }
@@ -198,6 +251,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
         _trackAppOpen(user);
       }
       unawaited(refreshPendingSyncCount(ref, autoSync: true));
+      _refreshHomeWidget(minInterval: const Duration(minutes: 1));
       ref.invalidate(appUpdateStatusProvider);
       if (mounted) {
         unawaited(() async {
@@ -212,6 +266,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _homeWidgetClickSub?.cancel();
     _issuanceCompletionDebounce?.cancel();
     final channel = _issuanceCompletionWatchChannel;
     if (channel != null) {

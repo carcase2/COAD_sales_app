@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart' show kHomeAiFabClearance;
+import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart'
+    show kHomeAiFabClearance;
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/ux_action_dock.dart';
@@ -33,6 +34,7 @@ import 'package:coad_customer_calls/features/settings/settings_screen.dart';
 import 'package:coad_customer_calls/models/app_user.dart';
 import 'package:coad_customer_calls/models/sales_call.dart';
 import 'package:coad_customer_calls/providers.dart';
+import 'package:coad_customer_calls/services/home_widget_service.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -76,6 +78,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
   ProviderSubscription<String>? _hubAnchorSub;
   ProviderSubscription<dynamic>? _pendingLaunchSub;
   ProviderSubscription<int>? _homeFlowResetSub;
+  ProviderSubscription<HomeWidgetLaunch?>? _homeWidgetLaunchSub;
 
   HubPeriodKey get _dayKey =>
       (period: HubPeriod.day, anchorYmd: _hubFlowAnchorYmd);
@@ -1820,6 +1823,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
       _publishHubPeriod();
       _checkAndSyncPending();
       _consumePendingLaunch();
+      _consumeHomeWidgetLaunch();
       _loadHomeFlowPrefs();
       _syncHomeDeptProvider(_deptPageIndex);
     });
@@ -1853,6 +1857,12 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
       pendingConsultationLaunchProvider,
       (_, _) => _consumePendingLaunch(),
     );
+    _homeWidgetLaunchSub = ref.listenManual(pendingHomeWidgetLaunchProvider, (
+      _,
+      next,
+    ) {
+      if (next != null) _consumeHomeWidgetLaunch();
+    });
     _hubNavStepSub = ref.listenManual(homeHubNavStepProvider, (prev, next) {
       if (_hubNavStep == next) return;
       setState(() => _hubNavStep = next);
@@ -1872,6 +1882,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
     _hubAnchorSub?.close();
     _pendingLaunchSub?.close();
     _homeFlowResetSub?.close();
+    _homeWidgetLaunchSub?.close();
     _deptPageController.removeListener(_onDeptPageControllerTick);
     _sectionPageController.dispose();
     _deptPageController.dispose();
@@ -1912,7 +1923,63 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
     ref.invalidate(gosuHomeCountsProvider);
   }
 
+  /// 홈 화면 위젯의 숫자를 눌러 열렸으면 그 숫자의 목록을 바로 연다.
+  /// 내 담당 숫자를 눌렀으면 내 담당으로, 팀 전체 숫자면 전체로 — 담당자 고르기 없이.
+  void _consumeHomeWidgetLaunch() {
+    final launch = ref.read(pendingHomeWidgetLaunchProvider);
+    if (launch == null) return;
+    ref.read(pendingHomeWidgetLaunchProvider.notifier).state = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_openHomeWidgetTarget(launch));
+    });
+  }
+
+  Future<void> _openHomeWidgetTarget(HomeWidgetLaunch launch) async {
+    final today = todayYmdSeoul();
+    final login = ref.read(authControllerProvider)?.name.trim() ?? '';
+    final mine = launch.mine && login.isNotEmpty;
+    // 위젯 숫자는 오늘 기준 — 다른 날을 보고 있었어도 오늘 목록을 연다.
+    final Widget page;
+    switch (launch.target) {
+      case HomeWidgetService.targetOpen:
+        page = SalesCallListScreen(
+          mode: ListQueryMode.openSites,
+          serverAssignee: mine ? login : null,
+          initialAssignee: mine ? login : null,
+        );
+      case HomeWidgetService.targetFollow:
+        page = SalesCallDayFollowPagerScreen(
+          initialDateYmd: today,
+          initialAssignee: mine ? login : '전체',
+        );
+      case HomeWidgetService.targetIntake:
+        page = SalesCallListScreen(
+          mode: ListQueryMode.today,
+          date: today,
+          initialAssignee: mine ? login : null,
+        );
+      case HomeWidgetService.targetUncalled:
+        page = SalesCallListScreen(
+          mode: ListQueryMode.pendingUncalled,
+          date: pendingUncalledFromYmd(today),
+          initialAssignee: mine ? login : null,
+        );
+      default:
+        return;
+    }
+    // 위젯을 누를 때마다 앞서 열린 화면이 쌓이지 않게 홈까지 닫고 연다.
+    final nav = Navigator.of(context);
+    nav.popUntil((route) => route.isFirst);
+    await nav.push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
   Future<void> _onRefresh() async {
+    unawaited(
+      HomeWidgetService.refresh(
+        userName: ref.read(authControllerProvider)?.name,
+      ),
+    );
     _invalidateSegmentBadges();
     ref.invalidate(overduePendingRowsProvider);
     switch (_section) {

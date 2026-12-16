@@ -4,8 +4,6 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -24,10 +22,21 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.coad.coadCustomerCalls.widget</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>coadwidget</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>tel</string>
@@ -35,6 +44,20 @@
 		<string>kakaomap</string>
 		<string>maps</string>
 	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>고객전화·자동문의고수 첨부 사진을 촬영하기 위해 카메라 접근이 필요합니다.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>포함된 라이브러리에서 위치 API를 참조할 수 있어 사용 중 위치 접근 설명이 필요합니다. 앱은 위치를 직접 수집하지 않습니다.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AI 비서에게 말로 질문하기 위해 마이크 접근이 필요합니다.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>고객전화·자동문의고수 첨부 사진을 갤러리에 저장하기 위해 사진 보관함 접근이 필요합니다.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>고객전화·자동문의고수 첨부 사진을 선택하거나 저장하기 위해 사진 보관함 접근이 필요합니다.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>AI 비서에게 한 말을 글자로 바꾸기 위해 음성 인식이 필요합니다.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -58,6 +81,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
@@ -67,22 +94,6 @@
 		<string>UIInterfaceOrientationPortrait</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>AI 비서에게 말로 질문하기 위해 마이크 접근이 필요합니다.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>AI 비서에게 한 말을 글자로 바꾸기 위해 음성 인식이 필요합니다.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>고객전화·자동문의고수 첨부 사진을 촬영하기 위해 카메라 접근이 필요합니다.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>포함된 라이브러리에서 위치 API를 참조할 수 있어 사용 중 위치 접근 설명이 필요합니다. 앱은 위치를 직접 수집하지 않습니다.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>고객전화·자동문의고수 첨부 사진을 갤러리에 저장하기 위해 사진 보관함 접근이 필요합니다.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>고객전화·자동문의고수 첨부 사진을 선택하거나 저장하기 위해 사진 보관함 접근이 필요합니다.</string>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>remote-notification</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
