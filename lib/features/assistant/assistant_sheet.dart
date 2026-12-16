@@ -203,7 +203,12 @@ class _AssistantSheetState extends ConsumerState<AssistantSheet> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    // 키보드가 열리면 키보드 높이만큼, 닫혀 있으면 안드로이드 하단 버튼(◁ ○ ▢)·
+    // 제스처 바 높이만큼 띄운다. 시트는 useSafeArea 여도 아래쪽은 비워 주지 않아
+    // 입력칸과 마이크 버튼이 하단 버튼에 가려졌다.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final systemBar = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomInset = keyboard > 0 ? keyboard : systemBar;
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: SizedBox(
