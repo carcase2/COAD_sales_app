@@ -210,7 +210,22 @@ int? _daysSince(DateTime? t, DateTime now) =>
 int gosuDaysInStage(GosuSite s, {DateTime? now}) =>
     _daysSince(s.statusSince ?? s.receivedAt, now ?? DateTime.now()) ?? 0;
 
-/// ⑥·⑦에 들어온 뒤 남긴 마지막 기록이 그 단계의 확인 통화면 그 결과
+/// 단계마다 남기는 확인 통화 종류 (⑤입찰 안내 · 입찰실패 재연락 · ⑥견적 확인 · ⑦계약금 확인). 없으면 null.
+GosuStageCallKind? gosuStageCallKindFor(GosuStageKey? key) => switch (key) {
+  GosuStageKey.bidding => GosuStageCallKind.bid,
+  GosuStageKey.bidfail => GosuStageCallKind.rebid,
+  GosuStageKey.quoted => GosuStageCallKind.quote,
+  GosuStageKey.contractwait => GosuStageCallKind.deposit,
+  _ => null,
+};
+
+/// 지금 단계에 들어온 뒤 남긴 마지막 기록이 그 단계의 확인 통화면 그 결과 (없으면 null)
+String? gosuCurrentStageCall(GosuSite s) {
+  final k = gosuStageCallKindFor(gosuStageFor(s)?.key);
+  return k == null ? null : gosuStageCallFor(k, s);
+}
+
+/// ⑤·⑥·⑦·입찰실패에 들어온 뒤 남긴 마지막 기록이 그 단계의 확인 통화면 그 결과
 String? gosuStageCallFor(GosuStageCallKind k, GosuSite s) {
   final at = s.lastFollowupAt;
   if (at == null) return null;
@@ -221,16 +236,11 @@ String? gosuStageCallFor(GosuStageCallKind k, GosuSite s) {
 /// 적어 둔 「다음 통화 예정일」이 지금 단계에서도 할 일인가.
 /// 접수중일 때 적은 예정일은 고수에서 다음 단계로 넘어가도 그대로 남는다. 계약 이후처럼
 /// 통화를 기록할 수 없는 단계에서는 지울 방법이 없어 「지난 통화」로 계속 보였다.
-/// 접수중이거나, ⑥견적 도착·⑦계약금대기에 들어온 뒤 남긴 확인 통화의 예정일만 센다.
+/// 접수중이거나, ⑤입찰진행중·입찰실패·⑥견적 도착·⑦계약금대기에 들어온 뒤 남긴 확인 통화의 예정일만 센다.
 bool gosuNextCallPending(GosuSite s) {
   if ((s.lastNextActionAt ?? '').length < 10) return false;
   if (s.workerStatus == kGosuSiteReceiving) return true;
-  return switch (gosuStageFor(s)?.key) {
-    GosuStageKey.quoted => gosuStageCallFor(GosuStageCallKind.quote, s) != null,
-    GosuStageKey.contractwait =>
-      gosuStageCallFor(GosuStageCallKind.deposit, s) != null,
-    _ => false,
-  };
+  return gosuCurrentStageCall(s) != null;
 }
 
 String? _stageCallLabel(GosuStageCallKind k, GosuSite s) {
@@ -277,11 +287,12 @@ String gosuSubStage(GosuSite s, {DateTime? now}) {
       if (r != null) return '방문 결과: $r';
       return s.onsiteAt != null ? '방문일 있음' : '방문일 없음';
     case GosuStageKey.bidding:
-      return '입찰진행중';
+      return _stageCallLabel(GosuStageCallKind.bid, s) ?? '입찰진행중';
     case GosuStageKey.quoted:
       return _stageCallLabel(GosuStageCallKind.quote, s) ?? '견적 도착 · 고객 선택 대기';
     case GosuStageKey.bidfail:
-      return c == '3001' ? '입찰실패 (견적 왔는데 미선택)' : '입찰실패 (견적 없음)';
+      return _stageCallLabel(GosuStageCallKind.rebid, s) ??
+          (c == '3001' ? '입찰실패 (견적 왔는데 미선택)' : '입찰실패 (견적 없음)');
     case GosuStageKey.contractwait:
       return _stageCallLabel(GosuStageCallKind.deposit, s) ??
           (s.workerStatus == '계약완료' ? '계약금 미입금 (고수엔 계약완료)' : '계약금 대기');
@@ -313,10 +324,7 @@ String? gosuStageDetail(GosuSite s) {
       s.installedAt != null) {
     parts.add('설치 ${gosuMd(s.installedAt!)}');
   }
-  if ((key == GosuStageKey.quoted &&
-          gosuStageCallFor(GosuStageCallKind.quote, s) != null) ||
-      (key == GosuStageKey.contractwait &&
-          gosuStageCallFor(GosuStageCallKind.deposit, s) != null)) {
+  if (gosuCurrentStageCall(s) != null) {
     final next = s.lastNextActionAt;
     if (next != null && next.length >= 10) {
       parts.add('다음 확인 통화 ${gosuMdDay(next)}');
@@ -398,11 +406,15 @@ String? gosuPipelineStale(GosuSite s, {DateTime? now}) {
       }
       return null;
     case GosuStageKey.bidfail:
+      final c = _stageCallStale(GosuStageCallKind.rebid, s, t, '입찰실패 재연락');
+      if (c != _noCall) return c;
       final age = _daysSince(s.receivedAt, t) ?? 0;
       return age <= GosuLimits.bidFailedRecent && s.followupCount == 0
           ? '입찰실패 — 고객 재연락·취소 사유 기록 없음'
           : null;
     case GosuStageKey.bidding:
+      final c = _stageCallStale(GosuStageCallKind.bid, s, t, '입찰 안내');
+      if (c != _noCall) return c;
       return n >= GosuLimits.bidding ? '입찰 $n일째 · 견적이 안 들어옴' : null;
     case GosuStageKey.quoted:
       final c = _stageCallStale(GosuStageCallKind.quote, s, t, '고객 결정 대기');
@@ -441,15 +453,18 @@ String? gosuPipelineStale(GosuSite s, {DateTime? now}) {
 }
 
 /// 상세 화면에서 남길 기록 종류.
-enum GosuRecordKind { call, cancel, visit, quote, deposit }
+enum GosuRecordKind { call, cancel, visit, quote, deposit, bid, rebid }
 
 /// 접수중 = 통화, 접수취소 = 취소 사유, 고수 방문일이 됐으면 = 방문 결과,
+/// ⑤입찰진행중 = 입찰 안내 통화, 입찰실패 = 재연락 통화,
 /// ⑥견적 도착 = 견적 확인 통화, ⑦계약금대기 = 계약금 확인 통화. 그 밖은 null.
 GosuRecordKind? gosuRecordKindFor(GosuSite s, {DateTime? now}) {
   if (s.workerStatus == kGosuSiteReceiving) return GosuRecordKind.call;
   if (s.workerStatus == kGosuSiteCanceled) return GosuRecordKind.cancel;
   if (gosuVisitResultDue(s, now: now)) return GosuRecordKind.visit;
   return switch (gosuStageFor(s)?.key) {
+    GosuStageKey.bidding => GosuRecordKind.bid,
+    GosuStageKey.bidfail => GosuRecordKind.rebid,
     GosuStageKey.quoted => GosuRecordKind.quote,
     GosuStageKey.contractwait => GosuRecordKind.deposit,
     _ => null,
@@ -469,3 +484,75 @@ const List<GosuStageKey> kGosuProgressStages = [
   GosuStageKey.installwait,
   GosuStageKey.balance,
 ];
+
+/// 「입찰」 탭 단계 (⑤입찰진행중 · ⑥견적 도착 · 입찰실패). [kGosuProgressStages] 에도 들어 있지만
+/// 목록에서는 「진행」 탭에서 빼고 「입찰」 탭에 모은다.
+const List<GosuStageKey> kGosuBidStages = [
+  GosuStageKey.bidding,
+  GosuStageKey.quoted,
+  GosuStageKey.bidfail,
+];
+
+/// 입찰실패는 그 상태가 된 뒤 이 날수 안의 건만 「입찰」 탭에 둔다 (오래된 실패 건은 목록을 묻는다).
+const int kGosuBidFailTabDays = 30;
+
+/// 「입찰」 탭에 넣을 건인가
+bool gosuInBidTab(GosuSite s, {DateTime? now}) {
+  final key = gosuStageFor(s)?.key;
+  if (key == null || !kGosuBidStages.contains(key)) return false;
+  if (key != GosuStageKey.bidfail) return true;
+  return gosuDaysInStage(s, now: now) <= kGosuBidFailTabDays;
+}
+
+/// 「진행」 탭에 넣을 건인가 (입찰 단계는 「입찰」 탭으로 뺐다)
+bool gosuInProgressTab(GosuSite s) {
+  final key = gosuStageFor(s)?.key;
+  return key != null &&
+      kGosuProgressStages.contains(key) &&
+      !kGosuBidStages.contains(key);
+}
+
+/// 지금 단계 확인 통화의 다음 예정일(yyyy-MM-dd). 없으면 null.
+String? gosuStageNextCallDay(GosuSite s) {
+  if (gosuCurrentStageCall(s) == null) return null;
+  final next = s.lastNextActionAt;
+  return next != null && next.length >= 10 ? next.substring(0, 10) : null;
+}
+
+/// 「입찰」 탭에서 확인이 필요한 건: 멈춘 건이거나, 다음 확인 통화 예정일이 오늘이거나 지났으면.
+bool gosuBidNeedsCheck(GosuSite s, {DateTime? now}) {
+  final t = now ?? DateTime.now();
+  if (gosuPipelineStale(s, now: t) != null) return true;
+  final day = gosuStageNextCallDay(s);
+  return day != null && day.compareTo(gosuKstDay(t)) <= 0;
+}
+
+/// 「입찰」 탭 정렬: 예정일이 오늘이거나 지난 건을 먼저(이른 날부터), 그다음 이 단계에 오래 머문 건부터.
+int gosuCompareBidRows(GosuSite a, GosuSite b, {DateTime? now}) {
+  final t = now ?? DateTime.now();
+  final today = gosuKstDay(t);
+  String? due(GosuSite s) {
+    final d = gosuStageNextCallDay(s);
+    return d != null && d.compareTo(today) <= 0 ? d : null;
+  }
+
+  final da = due(a), db = due(b);
+  if (da != null || db != null) {
+    if (da == null) return 1;
+    if (db == null) return -1;
+    final c = da.compareTo(db);
+    if (c != 0) return c;
+  }
+  return gosuDaysInStage(b, now: t).compareTo(gosuDaysInStage(a, now: t));
+}
+
+/// 「입찰」 탭 한 줄 머리말: "입찰 5일째" · "견적 도착 2일째" · "입찰실패 12일째"
+String? gosuBidAgeNote(GosuSite s, {DateTime? now}) {
+  final n = gosuDaysInStage(s, now: now);
+  return switch (gosuStageFor(s)?.key) {
+    GosuStageKey.bidding => '입찰 $n일째',
+    GosuStageKey.quoted => '견적 도착 $n일째',
+    GosuStageKey.bidfail => '입찰실패 $n일째',
+    _ => null,
+  };
+}

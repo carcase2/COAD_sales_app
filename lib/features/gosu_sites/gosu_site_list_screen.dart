@@ -12,9 +12,9 @@ import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum GosuSiteTab { today, receiving, progress, cancel }
+enum GosuSiteTab { today, receiving, progress, bid, cancel }
 
-/// 고수 사이트 홈페이지 문의 목록. 오늘 접수 · 접수중 · 진행(②~⑩) · 접수취소.
+/// 고수 사이트 홈페이지 문의 목록. 오늘 접수 · 접수중 · 진행(②~⑩, 입찰 단계 제외) · 입찰(⑤·⑥·최근 입찰실패) · 접수취소.
 class GosuSiteListScreen extends ConsumerStatefulWidget {
   const GosuSiteListScreen({
     super.key,
@@ -84,20 +84,23 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
         results[2].map((s) => s.gosuId),
       );
       final lastSync = await repo.fetchLastSyncAt();
-      // 진행 = ②방문 확정(고수는 아직 접수중) + 고수 접수완료 이후 (①·⑪·취소 제외)
+      // 진행 = ②방문 확정(고수는 아직 접수중) + 고수 접수완료 이후 (①·⑪·취소 제외).
+      // ⑤입찰진행중·⑥견적 도착·입찰실패는 「입찰」 탭으로 따로 모은다.
+      final now = DateTime.now();
       final progress = [
         ...results[1].where(
           (s) => gosuStageFor(s)?.key == GosuStageKey.visitset,
         ),
-        ...results[3].where(
-          (s) => kGosuProgressStages.contains(gosuStageFor(s)?.key),
-        ),
+        ...results[3].where(gosuInProgressTab),
       ];
+      final bid = results[3].where((s) => gosuInBidTab(s, now: now)).toList()
+        ..sort((a, b) => gosuCompareBidRows(a, b, now: now));
       if (!mounted) return;
       setState(() {
         _rows[GosuSiteTab.today] = results[0];
         _rows[GosuSiteTab.receiving] = results[1];
         _rows[GosuSiteTab.progress] = _sortProgress(progress);
+        _rows[GosuSiteTab.bid] = bid;
         _rows[GosuSiteTab.cancel] = results[2];
         _cancelWithReason = withReason;
         _lastSync = lastSync;
@@ -238,6 +241,9 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
     final progressStale = progress
         .where((s) => gosuPipelineStale(s) != null)
         .length;
+    final bidCheck = (_rows[GosuSiteTab.bid] ?? const <GosuSite>[])
+        .where((s) => gosuBidNeedsCheck(s))
+        .length;
 
     String tabLabel(String name, int? n) => n == null ? name : '$name $n';
 
@@ -283,6 +289,13 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
             Tab(text: tabLabel('오늘 접수', _rows[GosuSiteTab.today]?.length)),
             Tab(text: tabLabel('접수중', _rows[GosuSiteTab.receiving]?.length)),
             Tab(text: tabLabel('진행', _rows[GosuSiteTab.progress]?.length)),
+            // 괄호는 멈춘 건이거나 다음 확인 통화 예정일이 오늘·지난 건.
+            Tab(
+              text: _loading
+                  ? '입찰'
+                  : '입찰 ${_rows[GosuSiteTab.bid]?.length ?? 0}'
+                        '${bidCheck > 0 ? ' (확인 필요 $bidCheck)' : ''}',
+            ),
             // 숫자는 목록 건수, 괄호는 사유를 아직 안 적은 건.
             Tab(
               text: _loading
@@ -406,9 +419,10 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
                                     ),
                                   ),
                                 for (final k in kGosuProgressStages)
-                                  if (progress.any(
-                                        (s) => gosuStageFor(s)?.key == k,
-                                      ) ||
+                                  if (!kGosuBidStages.contains(k) &&
+                                          progress.any(
+                                            (s) => gosuStageFor(s)?.key == k,
+                                          ) ||
                                       _stage == k)
                                     Padding(
                                       padding: const EdgeInsets.only(right: 6),
@@ -435,6 +449,7 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
                           ),
                         ],
                       ),
+                      _list(GosuSiteTab.bid, '입찰 중이거나 최근 입찰실패한 건이 없습니다.'),
                       _list(GosuSiteTab.cancel, '최근 30일 접수취소가 없습니다.'),
                     ],
                   ),
@@ -474,6 +489,35 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
                   ],
               ],
             )
+          : tab == GosuSiteTab.bid
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
+              children: [
+                // 입찰진행중 / 견적 도착 / 입찰실패(최근 30일) — 각 묶음은 이미 정렬돼 있다
+                for (final k in kGosuBidStages)
+                  if (rows.any((s) => gosuStageFor(s)?.key == k)) ...[
+                    _BidSectionHeader(
+                      title: k == GosuStageKey.bidfail
+                          ? '입찰실패 (최근 $kGosuBidFailTabDays일)'
+                          : kGosuStages.firstWhere((g) => g.key == k).numbered,
+                      count: rows
+                          .where((s) => gosuStageFor(s)?.key == k)
+                          .length,
+                    ),
+                    for (final s in rows.where(
+                      (x) => gosuStageFor(x)?.key == k,
+                    ))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: GosuSiteCard(
+                          site: s,
+                          stageNote: gosuBidAgeNote(s),
+                          onTap: () => _open(s),
+                        ),
+                      ),
+                  ],
+              ],
+            )
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
               itemCount: rows.length,
@@ -497,7 +541,11 @@ class GosuSiteCard extends StatelessWidget {
     this.needsCancelReason = false,
     this.showSource = false,
     this.scheduleNote,
+    this.stageNote,
   });
+
+  /// 「입찰」 탭에서 이 단계에 머문 날 ('입찰 5일째').
+  final String? stageNote;
 
   /// 팔로우 목록에서 이 건의 일정 ('오늘 방문 14:00 · 12/9 통화'). 맨 위에 강조.
   final String? scheduleNote;
@@ -621,6 +669,18 @@ class GosuSiteCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
+              if (stageNote != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  stageNote!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
               if (scheduleNote != null) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -705,6 +765,29 @@ class _Chip extends StatelessWidget {
           fontSize: 12,
           fontWeight: FontWeight.w900,
           color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _BidSectionHeader extends StatelessWidget {
+  const _BidSectionHeader({required this.title, required this.count});
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+      child: Text(
+        '$title $count',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w900,
+          color: scheme.onSurface,
         ),
       ),
     );

@@ -176,16 +176,15 @@ List<GosuSiteReminder> buildGosuSiteReminders(
     if (next != null && next.length >= 10) {
       String? what;
       if (key == GosuStageKey.receiving) {
-        final c = s.lastResult == null ? null : parseGosuSiteCall(s.lastResult!);
+        final c = s.lastResult == null
+            ? null
+            : parseGosuSiteCall(s.lastResult!);
         if (c != null && c.outcome != kGosuSiteCallCancel) {
           what = '${c.round + 1}차 통화';
         }
-      } else if (key == GosuStageKey.quoted &&
-          gosuStageCallFor(GosuStageCallKind.quote, s) != null) {
-        what = '견적 확인 통화';
-      } else if (key == GosuStageKey.contractwait &&
-          gosuStageCallFor(GosuStageCallKind.deposit, s) != null) {
-        what = '계약금 확인 통화';
+      } else if (gosuCurrentStageCall(s) != null) {
+        // ⑤입찰 안내 · 입찰실패 재연락 · ⑥견적 확인 · ⑦계약금 확인
+        what = '${kGosuStageCalls[gosuStageCallKindFor(key)]!.stage} 통화';
       }
       if (what != null) {
         add(

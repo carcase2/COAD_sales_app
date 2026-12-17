@@ -90,10 +90,12 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
   bool get _isVisitResult => _kind == GosuRecordKind.visit;
   int get _round => nextGosuSiteRound(_followups);
 
-  /// ⑥견적 확인 · ⑦계약금 확인 통화
+  /// ⑤입찰 안내 · 입찰실패 재연락 · ⑥견적 확인 · ⑦계약금 확인 통화
   GosuStageCallKind? get _stageCallKind => switch (_kind) {
     GosuRecordKind.quote => GosuStageCallKind.quote,
     GosuRecordKind.deposit => GosuStageCallKind.deposit,
+    GosuRecordKind.bid => GosuStageCallKind.bid,
+    GosuRecordKind.rebid => GosuStageCallKind.rebid,
     _ => null,
   };
   GosuStageCall? get _sc =>
@@ -277,7 +279,9 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
             GosuRecordKind.call => '$round차 통화를 저장했습니다',
             GosuRecordKind.visit => '방문 결과($choice)를 저장했습니다',
             GosuRecordKind.quote ||
-            GosuRecordKind.deposit => '${sc!.stage} 통화($choice)를 저장했습니다',
+            GosuRecordKind.deposit ||
+            GosuRecordKind.bid ||
+            GosuRecordKind.rebid => '${sc!.stage} 통화($choice)를 저장했습니다',
             _ => '취소 사유를 저장했습니다',
           }),
         ),
@@ -392,7 +396,7 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
                 _form(context, accent)
               else
                 Text(
-                  '지금 단계(${gosuStageLabel(_site)})는 고수 사이트에서 진행합니다. 방문 결과·견적 확인·계약금 확인이 필요한 때가 되면 여기에 기록란이 나옵니다.',
+                  '지금 단계(${gosuStageLabel(_site)})는 고수 사이트에서 진행합니다. 방문 결과·입찰 안내·견적 확인·계약금 확인이 필요한 때가 되면 여기에 기록란이 나옵니다.',
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               const SizedBox(height: 16),
