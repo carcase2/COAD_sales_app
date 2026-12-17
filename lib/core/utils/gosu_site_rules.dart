@@ -95,8 +95,9 @@ String gosuKstDay(DateTime t) {
 
 DateTime _dayUtc(String day) => DateTime.parse('${day}T00:00:00Z');
 
-String gosuAddDays(String day, int n) =>
-    gosuKstDay(_dayUtc(day).add(Duration(days: n)).subtract(const Duration(hours: 9)));
+String gosuAddDays(String day, int n) => gosuKstDay(
+  _dayUtc(day).add(Duration(days: n)).subtract(const Duration(hours: 9)),
+);
 
 const String _wd = '일월화수목금토';
 
@@ -223,9 +224,9 @@ bool gosuVisitResultDue(GosuSite s, {DateTime? now}) =>
 
 const String kGosuSiteChecksheet = '체크시트 미제출';
 
-// ---- ⑥견적 도착 · ⑦계약금대기 확인 통화 ----
+// ---- ⑤입찰진행중 · 입찰실패 · ⑥견적 도착 · ⑦계약금대기 확인 통화 ----
 
-enum GosuStageCallKind { quote, deposit }
+enum GosuStageCallKind { quote, deposit, bid, rebid }
 
 class GosuStageCall {
   const GosuStageCall({
@@ -262,6 +263,23 @@ const Map<GosuStageCallKind, GosuStageCall> kGosuStageCalls = {
     giveup: '계약 포기',
     placeholder:
         '예: 금요일에 계약금 넣겠다고 함 / 가족과 상의 후 연락 준다고 함 / 2번 걸었는데 안 받음 / 다른 업체로 하기로 함',
+  ),
+  // 웹 coad-gosu-followup 과 같은 글자로 저장한다 (stage · result).
+  GosuStageCallKind.bid: GosuStageCall(
+    stage: '입찰 안내',
+    results: ['안내 완료', '재통화 약속', '부재중', '문자/카톡 남김', '진행 안 함'],
+    connected: {'안내 완료', '재통화 약속', '진행 안 함'},
+    giveup: '진행 안 함',
+    placeholder:
+        '예: 업체 견적 들어오는 중이라고 안내함 / 견적 오면 다시 연락 달라고 함 / 2번 걸었는데 안 받음 / 이번엔 안 하기로 함',
+  ),
+  GosuStageCallKind.rebid: GosuStageCall(
+    stage: '입찰실패 재연락',
+    results: ['재입찰 원함', '재통화 약속', '부재중', '문자/카톡 남김', '진행 안 함'],
+    connected: {'재입찰 원함', '재통화 약속', '진행 안 함'},
+    giveup: '진행 안 함',
+    placeholder:
+        '예: 견적이 없어 다시 올려 달라고 함 / 가격 때문에 미선택, 재견적 원함 / 2번 걸었는데 안 받음 / 다른 곳에서 하기로 함',
   ),
 };
 
