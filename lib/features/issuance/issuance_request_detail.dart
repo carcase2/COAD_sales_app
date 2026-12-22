@@ -7,6 +7,7 @@ import 'package:coad_customer_calls/features/issuance/issuance_request_provider.
 import 'package:coad_customer_calls/features/issuance/issuance_tax_issue_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -330,6 +331,10 @@ void showIssuanceRequestDetail(BuildContext context, IssuanceRequestRow row) {
       kv('총액', formatWon(textOf('total_amount')), copyable: true),
       kv('발행 퍼센트', '${textOf('percentage')}%'),
       if (row.isPartial) kv('남은 발급', '${row.remainingPct.round()}%'),
+      if (row.isLeftoverRequest) ...[
+        kv('이번 요청', '${textOf('percentage', from: issue)}%'),
+        kv('이미 발급', '${row.issuedPct.round()}%'),
+      ],
       kv('지사', textOf('branch')),
       kv('이메일', textOf('email'), copyable: true),
       kv('MES 등록', master['mes_registered'] == true ? '예' : '아니오'),
@@ -437,10 +442,20 @@ void showIssuanceRequestDetail(BuildContext context, IssuanceRequestRow row) {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: () async {
+                        final container = ProviderScope.containerOf(
+                          context,
+                          listen: false,
+                        );
+                        final messenger = ScaffoldMessenger.maybeOf(context);
                         Navigator.of(ctx).pop();
-                        await showTaxInvoiceIssueSheet(
+                        final ok = await showTaxInvoiceIssueSheet(
                           context: context,
                           row: row,
+                        );
+                        if (ok != true) return;
+                        invalidateIssuanceCoreIn(container);
+                        messenger?.showSnackBar(
+                          const SnackBar(content: Text('발급요청이 등록되었습니다.')),
                         );
                       },
                       child: Text('잔여 ${row.leftoverRequestPct}% 요청'),

@@ -31,6 +31,7 @@ class IssuanceRequestRow {
     required this.kind,
     this.issuedPct = 0,
     this.remainingPct = 0,
+    this.leftoverPct,
   });
 
   final Map<String, dynamic> master;
@@ -38,7 +39,12 @@ class IssuanceRequestRow {
   final IssuanceDomain domain;
   final IssuanceRowKind kind;
   final double issuedPct;
+
+  /// 100% − 발급된 % (요청 중인 %는 빼지 않음).
   final double remainingPct;
+
+  /// 100% − 발급된 % − 요청 중인 %. 모르면 null.
+  final double? leftoverPct;
 
   bool get isCompleted =>
       kind == IssuanceRowKind.issued ||
@@ -49,8 +55,14 @@ class IssuanceRequestRow {
 
   bool get isPartial => kind == IssuanceRowKind.partial;
 
+  /// 이미 일부 발급된 계산서의 잔여분 요청.
+  /// 취소는 계산서 전체에 걸리므로 이런 건에는 취소를 내주지 않는다.
+  bool get isLeftoverRequest => isRequest && issuedPct > 0;
+
   /// 아직 요청하지 않은 잔여 %. 첫 요청이 30%면 70.
   int get leftoverRequestPct {
+    final leftover = leftoverPct;
+    if (leftover != null) return leftover.round().clamp(0, 100);
     if (issuedPct > 0) return remainingPct.round().clamp(0, 100);
     final first = num.tryParse('${master['percentage']}')?.toDouble() ?? 100;
     return (100 - first).round().clamp(0, 100);
@@ -303,7 +315,8 @@ class IssuanceRequestService {
     final invoicesRes = await _client
         .from('tax_invoices')
         .select('id, invoice_image_url, percentage, status, requester, created_by')
-        .eq('status', 'pending');
+        // 일부 발급(in_progress)된 건에도 잔여분 요청이 남아 있을 수 있다.
+        .inFilter('status', ['pending', 'in_progress']);
     var invoices = List<Map<String, dynamic>>.from(invoicesRes);
     if (filterByOwner) {
       invoices = invoices
@@ -337,21 +350,7 @@ class IssuanceRequestService {
     for (final invoice in invoices) {
       final issues =
           issuesByInvoice[invoice['id']] ?? const <Map<String, dynamic>>[];
-      final hasIssuedIssue = issues.any(
-        (i) => _hasText(i['invoice_image_url']),
-      );
-      if (hasIssuedIssue) continue;
-
-      final requestIssues =
-          issues.where((i) => !_hasText(i['invoice_image_url'])).toList();
-      if (requestIssues.isEmpty) {
-        final pct = _toNum(invoice['percentage']);
-        final masterIssued =
-            _hasText(invoice['invoice_image_url']) && pct >= 100;
-        if (!masterIssued) count += 1;
-        continue;
-      }
-      count += requestIssues.length;
+      count += taxRequestRows(invoice: invoice, issues: issues).length;
     }
     return count;
   }
@@ -413,11 +412,6 @@ class IssuanceRequestService {
       }
     }
     return count;
-  }
-
-  double _toNum(dynamic value) {
-    if (value is num) return value.toDouble();
-    return double.tryParse((value ?? '').toString()) ?? 0;
   }
 
   Future<List<IssuanceRequestRow>> fetchCancelledRows(
@@ -606,8 +600,10 @@ class IssuanceRequestService {
       cancelled_by
     ''')
         .neq('status', 'cancelled')
-        // 대기 건은 전체, 그 외(완료 등)는 최근 1년만 — 오래된 이력 전건 로드를 방지.
-        .or('status.eq.pending,created_at.gte.$_historyCutoffIso');
+        // 대기·부분발급 건은 전체, 그 외(완료 등)는 최근 1년만 — 오래된 이력 전건 로드를 방지.
+        .or(
+          'status.in.(pending,in_progress),created_at.gte.$_historyCutoffIso',
+        );
     final invoices = List<Map<String, dynamic>>.from(invoicesRes);
     if (invoices.isEmpty) return [];
 
@@ -645,9 +641,12 @@ class IssuanceRequestService {
       final invoiceIssues =
           issuesByInvoiceId[invoice['id']] ?? const <Map<String, dynamic>>[];
       final issuedIssues = taxIssuedIssues(invoiceIssues);
-      final pendingIssues = taxPendingIssues(invoiceIssues);
       final issuedPct = taxIssuedPct(invoiceIssues);
       final remainingPct = taxRemainingPct(invoiceIssues);
+      final leftoverPct = taxLeftoverPct(
+        invoice: invoice,
+        issues: invoiceIssues,
+      );
       final hasAnyIssued = taxHasAnyIssued(
         invoice: invoice,
         issues: invoiceIssues,
@@ -658,33 +657,22 @@ class IssuanceRequestService {
       );
       final statusRaw = (invoice['status'] ?? '').toString().toLowerCase();
 
-      // §5-1 발급요청: 웹(coad_home)과 동일하게 "실제 발급 이력 없음"일 때만 요청 목록에 포함.
-      if (!hasAnyIssued) {
-        if (pendingIssues.isNotEmpty) {
-          for (final issue in pendingIssues) {
-            rows.add(
-              IssuanceRequestRow(
-                master: invoice,
-                issue: issue,
-                domain: IssuanceDomain.taxInvoice,
-                kind: IssuanceRowKind.request,
-                issuedPct: issuedPct,
-                remainingPct: remainingPct,
-              ),
-            );
-          }
-        } else if (statusRaw == 'pending') {
-          rows.add(
-            IssuanceRequestRow(
-              master: invoice,
-              issue: null,
-              domain: IssuanceDomain.taxInvoice,
-              kind: IssuanceRowKind.request,
-              issuedPct: issuedPct,
-              remainingPct: remainingPct,
-            ),
-          );
-        }
+      // §5-1 발급요청: 미발급 요청이 있으면 일부 발급된 계산서라도 포함 (웹과 동일).
+      for (final issue in taxRequestRows(
+        invoice: invoice,
+        issues: invoiceIssues,
+      )) {
+        rows.add(
+          IssuanceRequestRow(
+            master: invoice,
+            issue: issue,
+            domain: IssuanceDomain.taxInvoice,
+            kind: IssuanceRowKind.request,
+            issuedPct: issuedPct,
+            remainingPct: remainingPct,
+            leftoverPct: leftoverPct,
+          ),
+        );
       }
 
       // §5-2 부분발급: invoice 1행, 발급했으나 100% 미만
@@ -698,6 +686,7 @@ class IssuanceRequestService {
             kind: IssuanceRowKind.partial,
             issuedPct: issuedPct,
             remainingPct: remainingPct,
+            leftoverPct: leftoverPct,
           ),
         );
       }
@@ -713,6 +702,7 @@ class IssuanceRequestService {
             kind: IssuanceRowKind.issued,
             issuedPct: issuedPct,
             remainingPct: remainingPct,
+            leftoverPct: leftoverPct,
           ),
         );
       }
@@ -729,6 +719,7 @@ class IssuanceRequestService {
             kind: IssuanceRowKind.completed,
             issuedPct: issuedPct,
             remainingPct: remainingPct,
+            leftoverPct: leftoverPct,
           ),
         );
       }

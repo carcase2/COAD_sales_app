@@ -1,3 +1,4 @@
+import 'package:coad_customer_calls/features/issuance/tax_invoice_calc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum TaxIssueSheetMode {
@@ -39,7 +40,7 @@ class TaxInvoiceIssueService {
   Future<List<Map<String, dynamic>>> _loadIssues(String invoiceId) async {
     final res = await _client
         .from('tax_invoice_issues')
-        .select('id, issue_order')
+        .select('id, issue_order, percentage, invoice_image_url')
         .eq('tax_invoice_id', invoiceId)
         .order('issue_order', ascending: true);
     return List<Map<String, dynamic>>.from(res);
@@ -83,6 +84,15 @@ class TaxInvoiceIssueService {
   }) async {
     final invoice = await _loadInvoice(invoiceId);
     final issues = await _loadIssues(invoiceId);
+    // 화면이 오래됐을 수 있어 저장 직전 최신 값으로 다시 확인한다.
+    final leftover = taxLeftoverPct(invoice: invoice, issues: issues).round();
+    if (issuePercentage > leftover) {
+      throw Exception(
+        leftover <= 0
+            ? '남은 금액이 이미 모두 요청되었습니다.'
+            : '요청할 수 있는 잔여 비율은 $leftover%입니다.',
+      );
+    }
     final amounts = _amountsForPct(invoice, issuePercentage);
     final existingIssuedSupply = _num(invoice['issued_supply_amount']).round();
     final existingIssuedTax = _num(invoice['issued_tax_amount']).round();
