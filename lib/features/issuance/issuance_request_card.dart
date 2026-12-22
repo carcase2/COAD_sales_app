@@ -120,6 +120,8 @@ class IssuanceRequestCard extends StatelessWidget {
         : null;
     final partialExtra = row.isPartial && isTax
         ? ' · ${row.remainingPct.round()}% 남음'
+        : row.isLeftoverRequest
+        ? ' · 잔여분 ${num.tryParse('${row.issue?['percentage']}')?.round() ?? 0}% 요청 (${row.issuedPct.round()}% 발급됨)'
         : '';
     final requestStepText = row.isPartial
         ? '부분 발급'
@@ -509,12 +511,14 @@ class IssuanceRowActions extends StatelessWidget {
                 ),
                 child: Text('잔여 $leftover% 요청'),
               ),
-              const SizedBox(height: 8),
+              if (!row.isLeftoverRequest) const SizedBox(height: 8),
             ],
-            OutlinedButton(
-              onPressed: () => onCancel(row),
-              child: const Text('취소'),
-            ),
+            // 취소는 계산서 전체를 취소하므로 일부 발급된 건에는 숨긴다.
+            if (!row.isLeftoverRequest)
+              OutlinedButton(
+                onPressed: () => onCancel(row),
+                child: const Text('취소'),
+              ),
           ],
         ),
       );
@@ -530,7 +534,7 @@ class IssuanceRowActions extends StatelessWidget {
             backgroundColor: Colors.orange.shade800,
             padding: const EdgeInsets.symmetric(vertical: 10),
           ),
-          child: Text('잔여 $leftover% 요청'),
+          child: Text(leftover <= 0 ? '잔여분 요청됨 (발급대기)' : '잔여 $leftover% 요청'),
         ),
       );
     }

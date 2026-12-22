@@ -41,9 +41,7 @@ class _TaxInvoiceIssueSheetState extends ConsumerState<_TaxInvoiceIssueSheet> {
     final m = widget.row.master;
     _itemName.text = (m['item_name'] ?? '셔터').toString();
     _itemType = (m['item_type'] ?? '선급금').toString();
-    final leftover = widget.row.leftoverRequestPct;
-    _pct.text = (leftover > 0 ? leftover : widget.row.remainingPct.round())
-        .toString();
+    _pct.text = widget.row.leftoverRequestPct.toString();
   }
 
   @override
@@ -71,6 +69,12 @@ class _TaxInvoiceIssueSheetState extends ConsumerState<_TaxInvoiceIssueSheet> {
     final pct = double.tryParse(_pct.text.trim());
     if (pct == null || pct <= 0 || pct > 100) {
       _snack('발급 비율(1~100)을 확인해주세요.');
+      return;
+    }
+
+    final leftover = widget.row.leftoverRequestPct;
+    if (pct > leftover) {
+      _snack('요청할 수 있는 잔여 비율은 $leftover%입니다.');
       return;
     }
 
@@ -181,8 +185,8 @@ class _TaxInvoiceIssueSheetState extends ConsumerState<_TaxInvoiceIssueSheet> {
               for (final n in {
                 if (widget.row.leftoverRequestPct > 0)
                   widget.row.leftoverRequestPct,
-                50,
-                30,
+                if (widget.row.leftoverRequestPct >= 50) 50,
+                if (widget.row.leftoverRequestPct >= 30) 30,
               })
                 ActionChip(
                   label: Text(n == widget.row.leftoverRequestPct
