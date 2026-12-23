@@ -136,6 +136,24 @@ void main() {
     expect(parseSupportConsultation(cleared).sentYmd, isNull);
   });
 
+  test('발송 표시를 바꿔도 견적 금액은 남는다', () {
+    final planned = supportConsultOutcomeLine(
+      SupportConsultOutcome.quoteSend,
+      ymd: '2026-08-22',
+      amount: 350000,
+    );
+    final sent = rewriteSupportQuoteSentLine(
+      '$planned\n단가 안내',
+      sentYmd: '2026-08-23',
+    );
+    expect(parseSupportConsultation(sent).sentYmd, '2026-08-23');
+    expect(parseSupportConsultation(sent).amount, 350000);
+    final cleared = parseSupportConsultation(rewriteSupportQuoteSentLine(sent));
+    expect(cleared.sentYmd, isNull);
+    expect(cleared.amount, 350000);
+    expect(cleared.body, '단가 안내');
+  });
+
   test('발송 완료된 견적서는 예정 알림에서 빼다', () {
     SupportCallLog log({required String id}) => SupportCallLog(
       id: id,

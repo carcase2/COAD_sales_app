@@ -134,7 +134,7 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
           .read(salesCallsRepositoryProvider)
           .fetchCallById(widget.id);
       if (!mounted) return;
-      _applyModel(fresh);
+      _applyModel(fresh, keepForm: _editDirty);
     } catch (e) {
       if (mounted && _model == null) {
         setState(() => _loadError = koreanErrorMessage(e));
@@ -166,9 +166,21 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
     }
   }
 
-  void _applyModel(SalesCall m) {
+  void _applyModel(SalesCall m, {bool keepForm = false}) {
     setState(() {
       _model = m;
+      _imageUrls = List<String>.from(m.images);
+      // fromJson에서 이미 정렬됨 — 재정렬 시 _display_stage 중복 부여 방지
+      _orderedCallHistory = List<Map<String, dynamic>>.from(m.callHistory);
+      _selectedHistoryIdx = 0;
+      _historyViewKey++;
+      final oldController = _historyPageController;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => oldController.dispose(),
+      );
+      _historyPageController = PageController(initialPage: 0);
+      // 수정 중에 사진을 붙이거나 새로고침해도 입력하던 내용은 그대로 둔다.
+      if (keepForm) return;
       _nameCtrl.text = m.customerName ?? '';
       _phoneCtrl.text = m.customerPhone ?? '';
       _inquiryCtrl.text = m.inquiryContent ?? '';
@@ -181,16 +193,6 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       _regionId = m.regionId;
       _methodId = m.inquiryMethodId;
       _statusId = m.statusId;
-      _imageUrls = List<String>.from(m.images);
-      // fromJson에서 이미 정렬됨 — 재정렬 시 _display_stage 중복 부여 방지
-      _orderedCallHistory = List<Map<String, dynamic>>.from(m.callHistory);
-      _selectedHistoryIdx = 0;
-      _historyViewKey++;
-      final oldController = _historyPageController;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => oldController.dispose(),
-      );
-      _historyPageController = PageController(initialPage: 0);
     });
   }
 
@@ -218,8 +220,11 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       if (_productId != null) 'product_category_id': _productId,
       if (_regionId != null) 'region_id': _regionId,
       if (_methodId != null) 'inquiry_method_id': _methodId,
-      if (_statusId != null) 'status_id': _statusId,
-      if (_assignedCtrl.text.trim().isNotEmpty)
+      // 상태는 상담내용에서만 바꾼다 — 저장하지 않고 닫은 상담의 상태가 섞이지 않게 뺀다.
+      // 담당자는 바꿨을 때만 — 화면에 보이는 임시 담당자가 원래 담당자를 덮지 않게.
+      if (_assignedCtrl.text.trim().isNotEmpty &&
+          (_assignedCtrl.text.trim() != (_model?.assignedTo ?? '').trim() ||
+              _regionId != _model?.regionId))
         'assigned_to': _assignedCtrl.text.trim(),
       if (_stageCtrl.text.trim().isNotEmpty)
         'call_stage': _parseStageValue(_stageCtrl.text.trim()),
@@ -378,7 +383,7 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
         },
       );
       if (!mounted) return;
-      _applyModel(updated);
+      _applyModel(updated, keepForm: _editDirty);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2205,6 +2210,8 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
   }
 
   Future<void> _showConsultationDialog(MasterDataBundle master) async {
+    BuildContext? openSheetContext;
+    void Function(void Function())? refreshSheet;
     final draft = _draftStore.load(widget.id);
     if (draft != null) {
       _newConsultationCtrl.text = draft.content;
@@ -2215,14 +2222,23 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       final ymd = _consultationNextDateCtrl.text.trim();
       if (ymd.isNotEmpty) {
         _consultationDayFollowCountYmd = ymd;
-        _consultationDayFollowCountLoading = false;
-        try {
-          _consultationDayFollowCount = await ref
-              .read(salesCallsRepositoryProvider)
-              .countFollowUpsOnDate(ymd: ymd, excludeId: widget.id);
-        } catch (_) {
-          _consultationDayFollowCount = null;
-        }
+        _consultationDayFollowCount = null;
+        _consultationDayFollowCountLoading = true;
+        // 건수는 창을 연 뒤에 채운다 — 신호가 약해도 창은 바로 열린다.
+        unawaited(() async {
+          int? count;
+          try {
+            count = await ref
+                .read(salesCallsRepositoryProvider)
+                .countFollowUpsOnDate(ymd: ymd, excludeId: widget.id);
+          } catch (_) {
+            count = null;
+          }
+          if (!mounted || _consultationDayFollowCountYmd != ymd) return;
+          _consultationDayFollowCountLoading = false;
+          _consultationDayFollowCount = count;
+          if (openSheetContext?.mounted ?? false) refreshSheet?.call(() {});
+        }());
       } else {
         _resetConsultationFollowDateCount();
       }
@@ -2244,6 +2260,8 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       enableDrag: false,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setModalState) {
+          openSheetContext = context;
+          refreshSheet = setModalState;
           final m = _model;
           final scheme = Theme.of(context).colorScheme;
           final media = MediaQuery.of(context);

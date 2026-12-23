@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const Duration shutterPriceCacheTtl = Duration(hours: 24);
 
+/// 예전 버전이 1,000행에서 잘린 격자를 저장해 뒀을 수 있다 — 딱 이 개수면 다시 받는다.
+const int _truncatedGridLength = 1000;
+
 typedef ShutterPriceListFetcher = Future<List<Map<String, dynamic>>> Function();
 
 /// SharedPreferences에 저장된 단가 목록 JSON을 안전하게 파싱한다.
@@ -111,7 +114,10 @@ Future<Map<String, List<Map<String, dynamic>>>> loadShutterPrices({
       now: clock,
     );
 
-    if (grid != null && unit != null && fresh) {
+    if (grid != null &&
+        unit != null &&
+        fresh &&
+        grid.length != _truncatedGridLength) {
       // 회사 단가는 캐시가 있으면 그대로 사용(네트워크 불필요). 없으면 best-effort fetch.
       final company = companyCached ?? await loadCompany(fallback: const []);
       if (companyCached == null && company.isNotEmpty) {

@@ -1,4 +1,7 @@
 import 'package:coad_customer_calls/data/support_call_log_repository.dart';
+import 'package:coad_customer_calls/data/support_visit_report.dart';
+import 'package:coad_customer_calls/features/customer_support/support_due_schedule.dart';
+import 'package:coad_customer_calls/features/customer_support/support_schedule_filters.dart';
 import 'package:coad_customer_calls/features/customer_support/support_today_desk.dart';
 import 'package:coad_customer_calls/features/customer_support/support_today_desk_panel.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +27,56 @@ SupportCallLog _log({
 }
 
 void main() {
+  test('방문 기록을 남긴 날은 지난 방문으로 세지 않는다', () {
+    const today = '2026-09-04';
+    SupportScheduleEvent visit(String id, String ymd, {String? next}) =>
+        SupportScheduleEvent(
+          kind: SupportScheduleKind.visit,
+          ymd: ymd,
+          log: _log(
+            id: id,
+            status: kSupportStatusVisitScheduled,
+            visitDate: next ?? ymd,
+          ),
+          visitReport: next == null
+              ? null
+              : SupportVisitReport(
+                  visitYmd: '2026-09-01',
+                  completed: false,
+                  paid: false,
+                  nextVisitYmd: next,
+                ),
+        );
+    final events = [
+      visit('done', '2026-09-01', next: '2026-09-10'),
+      visit('again', today, next: today),
+      visit('missed', '2026-09-01'),
+      visit('same', '2026-09-01', next: '2026-09-01'),
+    ];
+
+    expect(events.where(isSupportVisitEventOpen).map((e) => e.log.id), [
+      'again',
+      'missed',
+      'same',
+    ]);
+    final desk = buildSupportTodayDesk(
+      todayYmd: today,
+      todayReceptions: const [],
+      dueEvents: events,
+    );
+    expect(desk.items.map((e) => e.log.id).toSet(), {
+      'again',
+      'missed',
+      'same',
+    });
+    final summary = SupportDueScheduleSummary.fromEvents(
+      events,
+      today,
+    );
+    expect(summary.todayVisit, 1);
+    expect(summary.overdueVisit, 2);
+  });
+
   test('오늘 데스크는 미처리·방문·미발송·수금을 우선순위로 모은다', () {
     const today = '2026-09-04';
     final pending = _log(id: 'p1', name: '오늘접수', status: 4);

@@ -40,13 +40,16 @@ enum SupportQuoteViewAction { close, sent, unsent, edit }
 Future<SupportQuoteViewAction> showSupportQuoteExportSheet(
   BuildContext context, {
   required SupportQuoteDocument doc,
+  /// false면 발송해도 접수 상담은 건드리지 않는다 (상담 저장 때 함께 반영).
+  bool syncReception = true,
 }) async {
   final result = await showModalBottomSheet<SupportQuoteViewAction>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     useSafeArea: false,
-    builder: (_) => _SupportQuoteExportSheet(doc: doc),
+    builder: (_) =>
+        _SupportQuoteExportSheet(doc: doc, syncReception: syncReception),
   );
   return result ?? SupportQuoteViewAction.close;
 }
@@ -202,9 +205,13 @@ class _SupportQuoteEditHistory extends StatelessWidget {
 }
 
 class _SupportQuoteExportSheet extends ConsumerStatefulWidget {
-  const _SupportQuoteExportSheet({required this.doc});
+  const _SupportQuoteExportSheet({
+    required this.doc,
+    this.syncReception = true,
+  });
 
   final SupportQuoteDocument doc;
+  final bool syncReception;
 
   @override
   ConsumerState<_SupportQuoteExportSheet> createState() =>
@@ -306,6 +313,7 @@ class _SupportQuoteExportSheetState
 
   /// 홈 미발송은 접수 상담 문구를 보므로, 견적서 발송 시 같이 맞춘다.
   Future<void> _syncReceptionQuoteSent({required String sentYmd}) async {
+    if (!widget.syncReception) return;
     final logId = (_doc.callLogId ?? '').trim();
     if (logId.isEmpty) return;
     try {
@@ -321,6 +329,8 @@ class _SupportQuoteExportSheetState
   }
 
   Future<void> _markSentAndClose() async {
+    if (_busy) return;
+    setState(() => _busy = true);
     final day = todayYmdSeoul();
     try {
       final user = ref.read(authControllerProvider);
@@ -330,7 +340,14 @@ class _SupportQuoteExportSheetState
       );
       if (mounted) setState(() => _doc = stored);
       await _syncReceptionQuoteSent(sentYmd: day);
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop(SupportQuoteViewAction.sent);
   }

@@ -52,6 +52,9 @@ class _GeneralScheduleFormScreenState
   bool _outsourced = false;
 
   final Map<String, int> _doorTypeQuantities = {};
+
+  /// 수정 시작 때의 수량 — 이탈 확인에서 바뀌었는지 비교한다.
+  Map<String, int> _initialDoorTypeQuantities = const {};
   final Set<String> _selectedDoorCodes = {};
 
   ScheduleBranch get _branch => widget.branch;
@@ -340,6 +343,8 @@ class _GeneralScheduleFormScreenState
           userId: user.id,
           slotMap: assignment.slotMap,
           doorTypes: doorTypeCodes,
+          // 웹에서 적은 모델명을 지우지 않는다.
+          modelName: widget.editing!.modelName,
           models: models,
           extraTeamSlots: assignment.teamSlotMap.isEmpty
               ? null
@@ -480,6 +485,7 @@ class _GeneralScheduleFormScreenState
           if (!mounted || editing == null || editing.models.isEmpty) return;
           if (_doorTypeQuantities.isNotEmpty) return;
           _restoreDoorTypeQuantitiesFromModels(doorTypes, editing.models);
+          _initialDoorTypeQuantities = Map.of(_doorTypeQuantities);
           setState(() {});
         });
       },
@@ -505,9 +511,13 @@ class _GeneralScheduleFormScreenState
               tooltip: '메인으로',
               onPressed: _saving
                   ? null
-                  : () => Navigator.of(
-                      context,
-                    ).popUntil((route) => route.isFirst),
+                  : () async {
+                      if (await _confirmDiscard() && context.mounted) {
+                        Navigator.of(
+                          context,
+                        ).popUntil((route) => route.isFirst);
+                      }
+                    },
               icon: const Icon(Icons.home_rounded),
             ),
             TextButton(
@@ -805,13 +815,28 @@ class _GeneralScheduleFormScreenState
           _selectedDoorCodes.isNotEmpty;
     }
     if (_siteController.text.trim() != editing.site.trim()) return true;
+    if (_ymd(_startDate) != _ymd(DateTime.parse(editing.start)) ||
+        _ymd(_endDate) != _ymd(DateTime.parse(editing.endDate)) ||
+        _teamCount !=
+            editing.teamCount.clamp(1, kGeneralScheduleSlotsPerDay) ||
+        _outsourced != editing.outsourced) {
+      return true;
+    }
+    for (final code in _selectedDoorCodes) {
+      if ((_doorTypeQuantities[code] ?? 0) !=
+          (_initialDoorTypeQuantities[code] ?? 0)) {
+        return true;
+      }
+    }
     final originalCodes = editing.doorTypes.toSet();
     return !(_selectedDoorCodes.length == originalCodes.length &&
         _selectedDoorCodes.containsAll(originalCodes));
   }
 
   Future<bool> _confirmDiscard() async {
-    if (!_hasUnsavedChanges || _saving) return true;
+    // 저장 중에 나가면 결과를 모른 채 다시 등록하게 된다.
+    if (_saving) return false;
+    if (!_hasUnsavedChanges) return true;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

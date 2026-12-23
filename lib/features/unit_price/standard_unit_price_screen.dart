@@ -152,6 +152,38 @@ class _StandardUnitPriceScreenState
   StandardUnitPriceRepository get _repo =>
       ref.read(standardUnitPriceRepositoryProvider);
 
+  /// 새로고침 — 셔터 단가도 저장된 값 대신 서버에서 다시 받는다.
+  Future<void> _refreshAll() async {
+    final shutter = _refreshShutterPrices();
+    if (_isShutter) {
+      setState(() => _loading = true);
+      await shutter;
+      if (!mounted) return;
+    }
+    await _load();
+  }
+
+  Future<void> _refreshShutterPrices() async {
+    final repo = ref.read(shutterRepositoryProvider);
+    try {
+      await loadShutterPrices(
+        prefs: ref.read(appDependenciesProvider).prefs,
+        fetchGrid: repo.fetchGridPrices,
+        fetchUnit: repo.fetchUnitPrices,
+        fetchCompany: repo.fetchCompanyPrices,
+        forceRefresh: true,
+      );
+      if (!mounted) return;
+      ref.invalidate(shutterPricesFutureProvider);
+      _shutterPrices = null;
+    } catch (_) {
+      if (!mounted || !_isShutter) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('셔터 단가를 새로 받지 못해 저장된 단가로 보여줍니다.')),
+      );
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -1070,7 +1102,7 @@ class _StandardUnitPriceScreenState
               'height_mm': input.heightMm.toInt(),
               'model_type': QuoterTypeStyle.label(input.type),
               'total_price': estimate.total,
-              'created_at': DateTime.now().toIso8601String(),
+              'created_at': DateTime.now().toUtc().toIso8601String(),
             })
             .catchError((Object e) => debugPrint('Logging failed: $e')),
       );
@@ -1236,7 +1268,7 @@ class _StandardUnitPriceScreenState
             tooltip: '새로고침',
             onPressed: () {
               HapticFeedback.selectionClick();
-              unawaited(_load());
+              unawaited(_refreshAll());
             },
             icon: const Icon(Icons.refresh_rounded),
           ),

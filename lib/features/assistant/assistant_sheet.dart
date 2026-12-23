@@ -6,6 +6,7 @@ import 'package:coad_customer_calls/features/assistant/assistant_runner.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -70,6 +71,7 @@ class _AssistantSheetState extends ConsumerState<AssistantSheet> {
     if (query.isEmpty || _busy) return;
     _focus.unfocus();
     if (_listening) await _stopListening();
+    if (!mounted) return;
     final seq = ++_seq;
     setState(() {
       _busy = true;
@@ -137,20 +139,17 @@ class _AssistantSheetState extends ConsumerState<AssistantSheet> {
     if (!_speechReady) {
       try {
         _speechReady = await _speech.initialize(
-          onStatus: (status) {
-            if (!mounted) return;
-            if (status == SpeechToText.doneStatus ||
-                status == SpeechToText.notListeningStatus) {
-              setState(() => _listening = false);
-            }
-          },
-          onError: (_) {
-            if (mounted) setState(() => _listening = false);
-          },
+          onStatus: _onSpeechStatus,
+          onError: _onSpeechError,
         );
       } catch (_) {
         _speechReady = false;
       }
+      if (!mounted) return;
+      // SpeechToText 는 앱에 하나뿐이라, 두 번째부터는 initialize 가 처음 연 시트의
+      // 콜백을 그대로 쓴다 — 지금 시트로 바꿔 끼운다.
+      _speech.statusListener = _onSpeechStatus;
+      _speech.errorListener = _onSpeechError;
     }
     if (!_speechReady) {
       _snack('음성 인식을 쓸 수 없습니다. 설정에서 마이크·음성 인식 권한을 켜 주세요.');
@@ -158,16 +157,34 @@ class _AssistantSheetState extends ConsumerState<AssistantSheet> {
     }
     _controller.clear();
     setState(() => _listening = true);
-    await _speech.listen(
-      onResult: _onSpeech,
-      listenOptions: SpeechListenOptions(
-        localeId: 'ko_KR',
-        partialResults: true,
-        listenFor: const Duration(seconds: 20),
-        pauseFor: const Duration(seconds: 3),
-        cancelOnError: true,
-      ),
-    );
+    try {
+      await _speech.listen(
+        onResult: _onSpeech,
+        listenOptions: SpeechListenOptions(
+          localeId: 'ko_KR',
+          partialResults: true,
+          listenFor: const Duration(seconds: 20),
+          pauseFor: const Duration(seconds: 3),
+          cancelOnError: true,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _listening = false);
+      _snack('음성 인식을 시작하지 못했습니다. 다시 눌러 주세요.');
+    }
+  }
+
+  void _onSpeechStatus(String status) {
+    if (!mounted) return;
+    if (status == SpeechToText.doneStatus ||
+        status == SpeechToText.notListeningStatus) {
+      setState(() => _listening = false);
+    }
+  }
+
+  void _onSpeechError(SpeechRecognitionError _) {
+    if (mounted) setState(() => _listening = false);
   }
 
   void _onSpeech(SpeechRecognitionResult result) {

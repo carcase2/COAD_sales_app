@@ -273,6 +273,7 @@ class _BusinessCardEditScreenState
     }
     if (!mounted) return;
 
+    var memoFailed = false;
     try {
       var imageUrl = _imageUrl;
       if (_localImagePath != null) {
@@ -293,14 +294,26 @@ class _BusinessCardEditScreenState
       } else {
         final created = await repo.create(user: user, draft: toSave);
         if (firstMemo.isNotEmpty) {
-          await repo.addComment(
-            user: user,
-            cardId: created.id,
-            body: firstMemo,
-          );
+          // 명함은 이미 저장됐다 — 메모 실패로 다시 저장하면 명함이 두 장이 된다.
+          try {
+            await repo.addComment(
+              user: user,
+              cardId: created.id,
+              body: firstMemo,
+            );
+          } catch (_) {
+            memoFailed = true;
+          }
         }
       }
       if (!mounted) return;
+      if (memoFailed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('명함은 저장했지만 메모를 저장하지 못했습니다. 명함 상세에서 다시 적어 주세요.'),
+          ),
+        );
+      }
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;

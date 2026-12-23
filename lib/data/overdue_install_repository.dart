@@ -2,6 +2,8 @@ import 'package:coad_customer_calls/features/issuance/overdue_install_logic.dart
 import 'package:coad_customer_calls/models/overdue_install_site.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+typedef _TaxCounts = ({Map<String, int> total, Map<String, int> pending});
+
 class OverdueInstallRepository {
   OverdueInstallRepository({SupabaseClient? client})
     : _client = client ?? Supabase.instance.client;
@@ -52,8 +54,9 @@ class OverdueInstallRepository {
     required String toYmd,
     required String todayYmd,
   }) async {
+    final ourNamesFuture = _fetchOurUserNames();
     final all = await _pageInquiries(fromYmd: fromYmd, toYmd: toYmd);
-    final ourNames = await _fetchOurUserNames();
+    final ourNames = await ourNamesFuture;
 
     final sites = <OverdueInstallSite>[];
     for (final raw in all) {
@@ -104,9 +107,30 @@ class OverdueInstallRepository {
         ),
       );
     }
-    final withUnpaid = await _mergeUnpaid(sites);
-    final withAmounts = await _fillMissingAmounts(withUnpaid);
-    return _mergeTaxRequests(withAmounts);
+    // 금액과 발행요청 건수는 서로 상관없으니 함께 받는다.
+    final loaded = await Future.wait<Object>([
+      _mergeUnpaid(sites).then(_fillMissingAmounts),
+      _fetchTaxCounts(sites),
+    ]);
+    return _applyTaxCounts(
+      loaded[0] as List<OverdueInstallSite>,
+      loaded[1] as _TaxCounts,
+    );
+  }
+
+  /// 목록을 [_inqChunk]개씩 나눠 최대 4묶음씩 함께 조회한다.
+  Future<void> _forChunks(
+    List<String> items,
+    Future<void> Function(List<String> chunk) run,
+  ) async {
+    const parallel = 4;
+    for (var i = 0; i < items.length; i += _inqChunk * parallel) {
+      final group = items.skip(i).take(_inqChunk * parallel).toList();
+      await Future.wait([
+        for (var j = 0; j < group.length; j += _inqChunk)
+          run(group.skip(j).take(_inqChunk).toList()),
+      ]);
+    }
   }
 
   Future<Set<String>> _fetchOurUserNames() async {
@@ -156,6 +180,7 @@ class OverdueInstallRepository {
             .lte('instal_dt', toYmd)
             .eq('install_done', false)
             .order('instal_dt', ascending: false)
+            .order('inq_no', ascending: true)
             .range(from, to);
         final page = List<Map<String, dynamic>>.from(rows as List);
         if (select == withSlimRaw) {
@@ -192,11 +217,7 @@ class OverdueInstallRepository {
     if (inqNos.isEmpty) return sites;
     final byInq = <String, Map<String, dynamic>>{};
     try {
-      for (var i = 0; i < inqNos.length; i += _inqChunk) {
-        final end = i + _inqChunk > inqNos.length
-            ? inqNos.length
-            : i + _inqChunk;
-        final chunk = inqNos.sublist(i, end);
+      await _forChunks(inqNos, (chunk) async {
         final rows = await _client
             .from('mes_unpaid_receivables')
             .select('inq_no, order_no, snapshot')
@@ -205,7 +226,7 @@ class OverdueInstallRepository {
           final inq = (row['inq_no'] ?? '').toString().trim();
           if (inq.isNotEmpty) byInq[inq] = row;
         }
-      }
+      });
     } catch (_) {
       return sites;
     }
@@ -290,11 +311,7 @@ class OverdueInstallRepository {
     }
 
     try {
-      for (var i = 0; i < missing.length; i += _inqChunk) {
-        final end = i + _inqChunk > missing.length
-            ? missing.length
-            : i + _inqChunk;
-        final chunk = missing.sublist(i, end);
+      await _forChunks(missing, (chunk) async {
         for (final row in await fetchChunk(chunk)) {
           final inq = (row['inq_no'] ?? '').toString().trim();
           if (inq.isEmpty) continue;
@@ -310,7 +327,7 @@ class OverdueInstallRepository {
             ]),
           };
         }
-      }
+      });
     } catch (_) {
       return sites;
     }
@@ -327,48 +344,45 @@ class OverdueInstallRepository {
     ];
   }
 
-  Future<List<OverdueInstallSite>> _mergeTaxRequests(
-    List<OverdueInstallSite> sites,
-  ) async {
+  /// 조회에 실패하면 그대로 던진다 — 빈 값으로 넘기면 모든 현장이 「미요청」으로 보여 중복 요청하게 된다.
+  Future<_TaxCounts> _fetchTaxCounts(List<OverdueInstallSite> sites) async {
     final names = <String>{};
     for (final site in sites) {
       if (site.siteNm.isNotEmpty) names.add(site.siteNm);
       if (site.custNm.isNotEmpty) names.add(site.custNm);
     }
-    if (names.isEmpty) return sites;
 
     final total = <String, int>{};
     final pending = <String, int>{};
-    try {
-      final nameList = names.toList();
-      for (var i = 0; i < nameList.length; i += _inqChunk) {
-        final end = i + _inqChunk > nameList.length
-            ? nameList.length
-            : i + _inqChunk;
-        final chunk = nameList.sublist(i, end);
-        final rows = await _client
-            .from('tax_invoices')
-            .select('customer_name, status')
-            .inFilter('customer_name', chunk)
-            .not('status', 'in', const [
-              'cancelled',
-              'canceled',
-              'cancel',
-              '취소',
-            ]);
-        for (final row in List<Map<String, dynamic>>.from(rows as List)) {
-          final name = (row['customer_name'] ?? '').toString().trim();
-          if (name.isEmpty) continue;
-          total[name] = (total[name] ?? 0) + 1;
-          final status = (row['status'] ?? '').toString().toLowerCase();
-          if (status == 'pending' || status == 'draft') {
-            pending[name] = (pending[name] ?? 0) + 1;
-          }
+    await _forChunks(names.toList(), (chunk) async {
+      final rows = await _client
+          .from('tax_invoices')
+          .select('customer_name, status')
+          .inFilter('customer_name', chunk)
+          .not('status', 'in', const [
+            'cancelled',
+            'canceled',
+            'cancel',
+            '취소',
+          ]);
+      for (final row in List<Map<String, dynamic>>.from(rows as List)) {
+        final name = (row['customer_name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+        total[name] = (total[name] ?? 0) + 1;
+        final status = (row['status'] ?? '').toString().toLowerCase();
+        if (status == 'pending' || status == 'draft') {
+          pending[name] = (pending[name] ?? 0) + 1;
         }
       }
-    } catch (_) {
-      return sites;
-    }
+    });
+    return (total: total, pending: pending);
+  }
+
+  List<OverdueInstallSite> _applyTaxCounts(
+    List<OverdueInstallSite> sites,
+    _TaxCounts counts,
+  ) {
+    final (:total, :pending) = counts;
     if (total.isEmpty) return sites;
 
     int countFor(OverdueInstallSite site, Map<String, int> map) {

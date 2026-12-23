@@ -54,7 +54,10 @@ class _SupportVisitTeamsScreenState
 
   String get _branch => _branches[_tabs.index];
 
+  int _loadGen = 0;
+
   Future<void> _load() async {
+    final gen = ++_loadGen;
     setState(() {
       _loading = true;
       _error = null;
@@ -63,13 +66,13 @@ class _SupportVisitTeamsScreenState
       final list = await ref
           .read(supportAsVisitTeamRepositoryProvider)
           .listForBranch(_branch, activeOnly: false);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _teams = list;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _error = e;
         _loading = false;

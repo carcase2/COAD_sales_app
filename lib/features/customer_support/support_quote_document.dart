@@ -815,10 +815,45 @@ List<SupportQuoteSiteGroup> supportQuoteSiteGroups(
 
 const _prefsKey = 'support_as_quotes_v1';
 
+/// 발송 처리한 견적서. 이미 연결된 접수와 처음 발송일은 바꾸지 않는다.
+SupportQuoteDocument supportQuoteMarkedSent(
+  SupportQuoteDocument doc, {
+  required String day,
+  String? callLogId,
+}) {
+  final linked = (doc.callLogId ?? '').trim();
+  return doc.copyWith(
+    sentYmd: doc.isSent ? doc.sentYmd : day,
+    callLogId: linked.isNotEmpty ? linked : callLogId,
+  );
+}
+
+/// 서버 목록에, 이 휴대폰에서 아직 저장하지 못한 견적서를 합친다.
+List<SupportQuoteDocument> mergeUnsyncedSupportQuotes({
+  required List<SupportQuoteDocument> remote,
+  required List<SupportQuoteDocument> local,
+  required Set<String> unsyncedIds,
+}) {
+  final pending = local.where((e) => unsyncedIds.contains(e.id)).toList();
+  final pendingIds = pending.map((e) => e.id).toSet();
+  return [...pending, ...remote.where((e) => !pendingIds.contains(e.id))];
+}
+
+const _unsyncedPrefsKey = 'support_as_quotes_unsynced_v1';
+
 class SupportQuoteStore {
   SupportQuoteStore(this._prefs);
 
   final SharedPreferences _prefs;
+
+  Set<String> loadUnsyncedIds() =>
+      (_prefs.getStringList(_unsyncedPrefsKey) ?? const []).toSet();
+
+  Future<void> setUnsynced(String id, bool unsynced) async {
+    final ids = loadUnsyncedIds();
+    final changed = unsynced ? ids.add(id) : ids.remove(id);
+    if (changed) await _prefs.setStringList(_unsyncedPrefsKey, ids.toList());
+  }
 
   List<SupportQuoteDocument> load() {
     final raw = _prefs.getString(_prefsKey);

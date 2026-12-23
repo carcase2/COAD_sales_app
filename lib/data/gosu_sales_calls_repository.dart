@@ -112,14 +112,21 @@ class GosuSalesCallsRepository {
       final endExclusiveIso =
           '${addDaysToYmd(toYmdInclusive, 1)}T00:00:00+09:00';
 
-      final reception = await _countQuery()
-          .gte('call_date', fromYmd)
-          .lte('call_date', toYmdInclusive);
-      final updated = await _countQuery()
-          .gte('updated_at', startIso)
-          .lt('updated_at', endExclusiveIso);
-      final open = await _fetchOpenCalls();
-      final closed = await _countQuery().eq('follow_up', kGosuProgressClosed);
+      final openFuture = _fetchOpenCalls();
+      final results = await Future.wait<Object>([
+        _countQuery()
+            .gte('call_date', fromYmd)
+            .lte('call_date', toYmdInclusive),
+        _countQuery()
+            .gte('updated_at', startIso)
+            .lt('updated_at', endExclusiveIso),
+        _countQuery().eq('follow_up', kGosuProgressClosed),
+        openFuture,
+      ]);
+      final reception = results[0] as int;
+      final updated = results[1] as int;
+      final closed = results[2] as int;
+      final open = await openFuture;
       return GosuHomeCounts(
         periodReception: reception,
         periodUpdated: updated,
@@ -274,25 +281,35 @@ class GosuSalesCallsRepository {
 
   Future<GosuSalesCall> fetchById(String id) async {
     try {
-      final row = await _client
-          .from('gosu_sales_calls')
-          .select()
-          .eq('id', id)
-          .maybeSingle();
+      final results = await Future.wait<Object?>([
+        _client.from('gosu_sales_calls').select().eq('id', id).maybeSingle(),
+        _client
+            .from('gosu_call_history')
+            .select()
+            .eq('gosu_sales_call_id', id)
+            .order('call_stage', ascending: true),
+      ]);
+      final row = results[0] as Map<String, dynamic>?;
+      final history = results[1];
       if (row == null) {
         throw ApiException('접수를 찾을 수 없습니다.');
       }
-      final history = await _client
-          .from('gosu_call_history')
-          .select()
-          .eq('gosu_sales_call_id', id)
-          .order('call_stage', ascending: true);
       final json = Map<String, dynamic>.from(row);
       json['call_history'] = history;
       return GosuSalesCall.fromJson(json);
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('자동문의고수 상세를 불러오지 못했습니다. $e');
+    }
+  }
+
+  /// 저장은 끝났는데 다시 읽기만 실패하면 [saved] 를 쓴다 — 저장 실패로 알리면 중복이 생긴다.
+  Future<GosuSalesCall> _fetchSavedOr(String id, GosuSalesCall saved) async {
+    try {
+      return await fetchById(id);
+    } catch (e) {
+      debugPrint('gosu 저장 후 다시 읽기 실패: $e');
+      return saved;
     }
   }
 
@@ -423,18 +440,26 @@ class GosuSalesCallsRepository {
           .single();
 
       if (closeImmediately) {
-        await _client.from('gosu_call_history').insert({
-          'gosu_sales_call_id': row['id'],
-          'call_date': parts.ymd,
-          'call_time': parts.hms,
-          'call_stage': 1,
-          'consultation_content': closeNote.trim(),
-          'next_scheduled_date': null,
-          'follow_result': kGosuProgressClosed,
-          'created_by': createdBy,
-        });
+        try {
+          await _client.from('gosu_call_history').insert({
+            'gosu_sales_call_id': row['id'],
+            'call_date': parts.ymd,
+            'call_time': parts.hms,
+            'call_stage': 1,
+            'consultation_content': closeNote.trim(),
+            'next_scheduled_date': null,
+            'follow_result': kGosuProgressClosed,
+            'created_by': createdBy,
+          });
+        } catch (e) {
+          // 접수는 이미 저장됐고 종료 내용도 본건에 있다 — 실패로 알리면 두 번 접수한다.
+          debugPrint('gosu createCall 종료 이력 저장 실패: $e');
+        }
       }
-      return await fetchById(row['id'].toString());
+      return await _fetchSavedOr(
+        row['id'].toString(),
+        GosuSalesCall.fromJson(Map<String, dynamic>.from(row)),
+      );
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('자동문의고수 접수에 실패했습니다. $e');
@@ -531,7 +556,7 @@ class GosuSalesCallsRepository {
   }
 
   Future<GosuSalesCall> saveFollowUp({
-    required String callId,
+    required GosuSalesCall current,
     required String consultationContent,
     required String followResult,
     String? nextScheduledDate,
@@ -544,6 +569,7 @@ class GosuSalesCallsRepository {
       todayYmd: todayYmdSeoul(),
     );
     if (error != null) throw ApiException(error);
+    final callId = current.id;
 
     try {
       final parts = seoulNowCallDateTimeParts();
@@ -552,6 +578,26 @@ class GosuSalesCallsRepository {
                 ? null
                 : nextScheduledDate!.trim())
           : null;
+
+      GosuSalesCall savedFrom(GosuSalesCall call, int stage) => call.copyWith(
+        callStage: stage,
+        nextScheduledDate: scheduled ?? '',
+        followUp: followResult,
+        followUpContent: consultationContent.trim(),
+        callHistory: [
+          ...call.callHistory,
+          GosuCallHistory.fromJson({
+            'gosu_sales_call_id': callId,
+            'call_date': parts.ymd,
+            'call_time': parts.hms,
+            'call_stage': stage,
+            'consultation_content': consultationContent.trim(),
+            'next_scheduled_date': scheduled,
+            'follow_result': followResult,
+            'created_by': createdBy,
+          }),
+        ],
+      );
 
       // 이력 추가 + 본건 갱신을 서버에서 한 번에 (차수도 서버가 센다).
       try {
@@ -567,7 +613,16 @@ class GosuSalesCallsRepository {
             'p_call_time': parts.hms,
           },
         );
-        return await fetchById(callId);
+        return await _fetchSavedOr(
+          callId,
+          savedFrom(
+            current,
+            getNextGosuFollowUpStage(
+              current.callHistory.length,
+              current.callStage,
+            ),
+          ),
+        );
       } catch (e) {
         if (!_rpcMissing(e)) rethrow;
       }
@@ -600,7 +655,7 @@ class GosuSalesCallsRepository {
           })
           .eq('id', callId);
 
-      return await fetchById(callId);
+      return await _fetchSavedOr(callId, savedFrom(call, nextStage));
     } catch (e) {
       if (e is ApiException) rethrow;
       debugPrint('gosu saveFollowUp 실패: $e');

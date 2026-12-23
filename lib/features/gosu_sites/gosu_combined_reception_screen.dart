@@ -209,7 +209,17 @@ class _GosuCombinedReceptionScreenState
       case GosuCombinedKind.awaiting:
         return (await repo.fetchOpen(), const <String, String>{});
       case GosuCombinedKind.follow:
-        final events = await loadGosuSiteEvents(repo, from, to);
+        final events = await loadGosuSiteEvents(
+          repo,
+          from,
+          to,
+          onPartialFailure: () {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('일정 일부를 불러오지 못했습니다.')),
+            );
+          },
+        );
         final today = todayYmdSeoul();
         final sites = <String, GosuSite>{};
         final notes = <String, List<String>>{};
@@ -342,7 +352,8 @@ class _GosuCombinedReceptionScreenState
             mode: widget.kind.phoneMode,
             fromYmd: widget.kind.ranged ? widget.fromYmd : null,
             toYmdInclusive: widget.kind.ranged ? widget.toYmdInclusive : null,
-            limit: 1000,
+            // 팔로업중은 홈 타일과 같은 범위(최대 4000건)를 모두 보여준다.
+            limit: widget.kind == GosuCombinedKind.awaiting ? 4000 : 1000,
           );
       final (sites, notes) = await sitesFuture;
       if (!mounted) return;

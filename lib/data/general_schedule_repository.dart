@@ -103,15 +103,20 @@ class GeneralScheduleRepository {
   /// [endDateFromYmd] — 종료일이 이 날짜 이후인 일정만 (과거 이력 제한).
   /// 미래 일정은 빈 칸 탐색 정확성을 위해 항상 전부 포함해야 하므로 상한은 두지 않음.
   Future<List<GeneralScheduleRecord>> fetchAll({String? endDateFromYmd}) async {
-    var query = _client.from(_scheduleTable).select(_selectWithSlots);
-    if (endDateFromYmd != null) {
-      query = query.gte('end_date', endDateFromYmd);
+    // 서버는 한 번에 1000건까지만 준다 — 잘리면 찬 칸이 빈 칸으로 보인다.
+    const page = 1000;
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      var query = _client.from(_scheduleTable).select(_selectWithSlots);
+      if (endDateFromYmd != null) {
+        query = query.gte('end_date', endDateFromYmd);
+      }
+      final res = await query
+          .order('id')
+          .range(rows.length, rows.length + page - 1);
+      rows.addAll(res.map((e) => Map<String, dynamic>.from(e)));
+      if (res.length < page) break;
     }
-    final res = await query;
-    final rows = res
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
     return _parseRecords(rows);
   }
 
@@ -194,9 +199,43 @@ class GeneralScheduleRepository {
 
     final scheduleId = insertRes['id'].toString();
     // 외주 일정은 팀 칸을 차지하지 않는다 (slot 행 없음)
-    if (!outsourced) await _insertSlots(scheduleId, slotMap, extraTeamSlots);
+    final slotRows = outsourced
+        ? const <({String date, int slot})>[]
+        : scheduleSlotRows(slotMap, extraTeamSlots);
+    if (!outsourced) {
+      try {
+        await _insertSlots(scheduleId, slotRows);
+      } catch (_) {
+        // 칸 없는 일정은 달력에 안 보인다 — 남기지 않고 지운 뒤 알린다.
+        try {
+          await delete(scheduleId);
+        } catch (e) {
+          debugPrint('[schedule create] 칸 저장 실패 후 정리 실패: $e');
+        }
+        rethrow;
+      }
+    }
 
-    return fetchById(scheduleId);
+    try {
+      return await fetchById(scheduleId);
+    } catch (e) {
+      // 이미 저장됐다 — 다시 읽기만 실패했을 때 오류로 알리면 두 번 등록하게 된다.
+      debugPrint('[schedule create] 저장 후 다시 읽기 실패: $e');
+      final row = Map<String, dynamic>.from(insertRes);
+      _normalizeModelsField(row);
+      row['slots'] = [
+        for (final s in slotRows) {'date': s.date, 'slot': s.slot},
+      ];
+      return GeneralScheduleRecord.fromJson(
+        row,
+        teamCount: extraTeamSlots == null
+            ? 1
+            : extraTeamSlots.values.fold<int>(
+                1,
+                (max, slots) => slots.length > max ? slots.length : max,
+              ),
+      );
+    }
   }
 
   Future<void> update({
@@ -234,8 +273,32 @@ class GeneralScheduleRepository {
 
     await _client.from(_scheduleTable).update(body).eq('id', id);
 
-    await _client.from(_slotsTable).delete().eq('schedule_id', id);
-    if (!outsourced) await _insertSlots(id, slotMap, extraTeamSlots);
+    // 새 칸을 먼저 넣고 안 쓰는 칸만 지운다 — 중간에 끊겨도 달력에서 사라지지 않는다.
+    final next = outsourced
+        ? const <({String date, int slot})>[]
+        : scheduleSlotRows(slotMap, extraTeamSlots);
+    if (!outsourced && next.isEmpty) {
+      throw ApiException('배치할 slot이 없습니다.');
+    }
+    final current = [
+      for (final row
+          in await _client
+              .from(_slotsTable)
+              .select('date, slot')
+              .eq('schedule_id', id))
+        (date: row['date'].toString(), slot: (row['slot'] as num).toInt()),
+    ];
+    final change = diffScheduleSlotRows(current: current, next: next);
+    if (change.add.isNotEmpty) await _insertSlots(id, change.add);
+    await Future.wait([
+      for (final entry in change.removeByDate.entries)
+        _client
+            .from(_slotsTable)
+            .delete()
+            .eq('schedule_id', id)
+            .eq('date', entry.key)
+            .inFilter('slot', entry.value),
+    ]);
   }
 
   Future<void> delete(String id) async {
@@ -333,33 +396,15 @@ class GeneralScheduleRepository {
 
   Future<void> _insertSlots(
     String scheduleId,
-    Map<String, int> slotMap,
-    Map<String, List<int>>? extraTeamSlots,
+    List<({String date, int slot})> slotRows,
   ) async {
-    final rows = <Map<String, dynamic>>[];
-    final seen = <String>{};
-
-    void add(String date, int slot) {
-      final key = '$date|$slot';
-      if (seen.contains(key)) return;
-      seen.add(key);
-      rows.add({'schedule_id': scheduleId, 'date': date, 'slot': slot});
-    }
-
-    slotMap.forEach(add);
-    if (extraTeamSlots != null) {
-      for (final entry in extraTeamSlots.entries) {
-        final slots = entry.value;
-        for (var i = 1; i < slots.length; i++) {
-          add(entry.key, slots[i]);
-        }
-      }
-    }
-
-    if (rows.isEmpty) {
+    if (slotRows.isEmpty) {
       throw ApiException('배치할 slot이 없습니다.');
     }
-    await _client.from(_slotsTable).insert(rows);
+    await _client.from(_slotsTable).insert([
+      for (final s in slotRows)
+        {'schedule_id': scheduleId, 'date': s.date, 'slot': s.slot},
+    ]);
   }
 
   void _normalizeModelsField(Map<String, dynamic> row) {

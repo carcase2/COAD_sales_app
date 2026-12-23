@@ -129,10 +129,26 @@ class GosuHomePanel extends ConsumerWidget {
         ref.watch(gosuSiteUpdatedCountProvider(range)).valueOrNull ?? 0;
     final siteOpen = ref.watch(gosuSiteOpenCountProvider).valueOrNull ?? 0;
 
+    bool failed(AsyncValue<Object?> v) => v.hasError && !v.hasValue;
+    final countsFailed =
+        failed(ref.watch(gosuHomeCountsProvider(_key))) ||
+        failed(ref.watch(gosuSiteReceivedCountProvider(range))) ||
+        failed(ref.watch(gosuSiteEventsProvider(range))) ||
+        failed(ref.watch(gosuSiteUpdatedCountProvider(range))) ||
+        failed(ref.watch(gosuSiteOpenCountProvider)) ||
+        failed(ref.watch(gosuSiteCountsProvider));
+
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 조회 실패가 0건으로 보이지 않게 — 실패했을 때만 나온다.
+        if (countsFailed)
+          TextButton.icon(
+            onPressed: () => invalidateGosuHome(ref),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('건수를 불러오지 못했습니다 · 다시 시도'),
+          ),
         Row(
           children: [
             Expanded(

@@ -1989,15 +1989,19 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
     );
     _invalidateSegmentBadges();
     ref.invalidate(overduePendingRowsProvider);
+    // 팔로우 달력·지연 팔로우도 함께 — 동료나 웹에서 바꾼 예정일이 바로 보이게.
+    ref.invalidate(calendarFollowRangeProvider);
+    ref.invalidate(hubOverdueFollowCallsProvider);
     switch (_section) {
       case HomeHubSection.flow:
         await _refreshActiveFlowPeriod();
       case HomeHubSection.calendar:
         final calKey = _calendarRangeKeyForHub();
-        ref.invalidate(calendarFollowRangeProvider(calKey));
-        await ref.read(calendarFollowRangeProvider(calKey).future);
-        if (mounted) {
-          setState(() => _calendarKeyNonce++);
+        // 달력을 새로 만들지 않는다 — 보고 있던 달·선택한 날짜를 지킨다.
+        try {
+          await ref.read(calendarFollowRangeProvider(calKey).future);
+        } catch (_) {
+          // 실패 안내는 달력 패널이 보여 준다.
         }
       case HomeHubSection.work:
         ref.read(workTasksRefreshProvider.notifier).state++;

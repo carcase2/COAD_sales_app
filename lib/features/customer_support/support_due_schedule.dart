@@ -85,6 +85,7 @@ class SupportDueScheduleSummary {
       }
       if (e.log.serviceStatusId == kSupportStatusCompleted) continue;
       if (e.kind == SupportScheduleKind.visit) {
+        if (supportVisitAlreadyRecorded(e)) continue;
         if (today) {
           todayVisit += 1;
         } else {
@@ -217,7 +218,6 @@ final supportDeskCountsProvider = FutureProvider<SupportDeskCounts>((
   final snapsRaw = await repo.lastConsultSnapshots(progress.map((e) => e.id));
   List<SupportCallLog> withOutcome(SupportConsultOutcome outcome) =>
       progress.where((e) => snapsRaw[e.id]?.outcome == outcome).toList();
-  final feedbackWait = withOutcome(SupportConsultOutcome.feedbackWait);
   final quoteWait = withOutcome(SupportConsultOutcome.quoteSend);
   final verbalWaitRaw = withOutcome(SupportConsultOutcome.verbalQuote);
   var snaps = snapsRaw;
@@ -235,6 +235,10 @@ final supportDeskCountsProvider = FutureProvider<SupportDeskCounts>((
         );
     snaps = enrichConsultSnapshotsWithQuoteSent(snapsRaw, sentByLog);
   } catch (_) {}
+  // 목록 화면과 같이, 견적 발송을 반영한 결과로 센다.
+  final feedbackWait = progress
+      .where((e) => snaps[e.id]?.outcome == SupportConsultOutcome.feedbackWait)
+      .toList();
   final quoteSentWait = snaps.values
       .where(
         (s) =>

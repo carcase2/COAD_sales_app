@@ -327,6 +327,24 @@ void main() {
       expect(result['company']!.first['id'], 'c1');
     });
 
+    test('1,000행에서 잘려 저장된 격자는 다시 받는다', () async {
+      await writeShutterPriceCache(
+        prefs,
+        grid: List.generate(1000, (i) => {'id': '$i'}),
+        unit: unit,
+        company: company,
+        now: DateTime(2026, 7, 12),
+      );
+      final result = await loadShutterPrices(
+        prefs: prefs,
+        fetchGrid: () async => grid,
+        fetchUnit: () async => unit,
+        fetchCompany: () async => company,
+        now: DateTime(2026, 7, 12, 1),
+      );
+      expect(result['grid'], grid);
+    });
+
     test('손상된 캐시는 무시하고 네트워크', () async {
       await prefs.setString(StorageKeys.shutterPriceGridCache, '{bad');
       await prefs.setString(StorageKeys.shutterPriceUnitCache, '[]');

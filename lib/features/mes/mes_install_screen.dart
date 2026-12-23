@@ -1,3 +1,4 @@
+import 'package:coad_customer_calls/features/mes/mes_action.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,13 +10,14 @@ class MesInstallScreen extends ConsumerStatefulWidget {
   ConsumerState<MesInstallScreen> createState() => _MesInstallScreenState();
 }
 
-class _MesInstallScreenState extends ConsumerState<MesInstallScreen> {
+class _MesInstallScreenState extends ConsumerState<MesInstallScreen>
+    with MesActionMixin {
   List<dynamic> _rows = [];
 
   @override
   void initState() {
     super.initState();
-    _load();
+    guardMes(_load);
   }
 
   Future<void> _load() async {
@@ -39,7 +41,7 @@ class _MesInstallScreenState extends ConsumerState<MesInstallScreen> {
             title: Text('${r['site_name'] ?? ''}'),
             subtitle: Text('${r['requested_install_date'] ?? ''} · ${r['status']}'),
             trailing: TextButton(
-              onPressed: () async {
+              onPressed: mesBusy ? null : () => runMesAction(() async {
                 await ref.read(mesRepositoryProvider).post(
                   '/api/orders/${r['id']}/installation/complete',
                   {
@@ -54,8 +56,8 @@ class _MesInstallScreenState extends ConsumerState<MesInstallScreen> {
                     ],
                   },
                 );
-                await _load();
-              },
+                await reloadMes(_load);
+              }),
               child: const Text('시공완료'),
             ),
           );

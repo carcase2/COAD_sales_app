@@ -85,13 +85,14 @@ class _BusinessLicenseListScreenState
     final query = _queryCtrl.text.trim();
     setState(() {
       _loading = true;
+      _loadingMore = false;
       _error = null;
     });
     final repo = ref.read(businessLicenseRepositoryProvider);
     unawaited(
       repo.countByFilter(user: user, query: query).then((c) {
         if (mounted && seq == _seq) setState(() => _counts = c);
-      }),
+      }, onError: (_) {}),
     );
     try {
       final r = await repo.list(user: user, query: query, filter: _filter);
@@ -131,7 +132,7 @@ class _BusinessLicenseListScreenState
         _loadingMore = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loadingMore = false);
+      if (mounted && seq == _seq) setState(() => _loadingMore = false);
     }
   }
 

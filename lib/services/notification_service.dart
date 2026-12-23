@@ -197,6 +197,11 @@ class NotificationService {
   static String? _lastOpenedIssuanceDetailKey;
   static DateTime? _lastOpenedIssuanceDetailAt;
 
+  /// 알림 탭 하나가 여러 번 재시도되므로, 방금 시작한 처리는 다시 시작하지 않는다.
+  static String? _lastIssuanceNavigationKey;
+  static DateTime? _lastIssuanceNavigationAt;
+  static DateTime? _lastUpdateFlowAt;
+
   static void _log(String message) {
     debugPrint('[NotificationService] $message');
   }
@@ -234,6 +239,10 @@ class NotificationService {
     if (key == null) return true;
     try {
       final prefs = await SharedPreferences.getInstance();
+      // 백그라운드 isolate 는 예전 값을 들고 있을 수 있어 다시 읽는다.
+      try {
+        await prefs.reload();
+      } catch (_) {}
       return prefs.getBool(key) ?? true;
     } catch (_) {
       return true;
@@ -452,12 +461,7 @@ class NotificationService {
           return null;
         }),
       );
-      unawaited(
-        androidPlugin.requestExactAlarmsPermission().catchError((Object e) {
-          _log('Android exact alarm permission request failed: $e');
-          return null;
-        }),
-      );
+      unawaited(_requestExactAlarmsPermissionOnce(androidPlugin));
     }
 
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
@@ -484,6 +488,24 @@ class NotificationService {
         () => _handleMessageData(Map<String, dynamic>.from(message.data)),
       );
     });
+  }
+
+  static const String _exactAlarmAskedPref = 'exact_alarm_permission_asked_v1';
+
+  /// 허용 전에는 시스템 설정 화면이 앱 위로 열리므로 한 번만 묻는다.
+  /// 허용하지 않아도 예약 알림은 부정확 모드로 잡힌다.
+  static Future<void> _requestExactAlarmsPermissionOnce(
+    AndroidFlutterLocalNotificationsPlugin androidPlugin,
+  ) async {
+    try {
+      if (await androidPlugin.canScheduleExactNotifications() == true) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_exactAlarmAskedPref) == true) return;
+      await prefs.setBool(_exactAlarmAskedPref, true);
+      await androidPlugin.requestExactAlarmsPermission();
+    } catch (e) {
+      _log('Android exact alarm permission request failed: $e');
+    }
   }
 
   /// Called from [MainTabScreen] when the user is logged in and the navigator is mounted.
@@ -544,6 +566,13 @@ class NotificationService {
     if (type == 'issuance_request' || type == 'issuance_completed') {
       _pendingMessageData = null;
     }
+    unawaited(_clearStoredNotificationPayload());
+  }
+
+  /// 알림 탭으로 화면을 열었으면 대기·백업 payload 를 함께 지운다 —
+  /// 남겨 두면 다음에 앱으로 돌아올 때 같은 화면이 또 열린다.
+  static void _markPendingNavigationConsumed() {
+    _pendingMessageData = null;
     unawaited(_clearStoredNotificationPayload());
   }
 
@@ -1145,7 +1174,7 @@ class NotificationService {
           }
         } catch (_) {}
       }
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       if (_topRouteName(nav) == GosuCalendarScreen.routeName) return;
       final date = (payload['follow_date'] ?? '').toString().trim();
       nav.push(
@@ -1211,7 +1240,7 @@ class NotificationService {
       }
       return;
     }
-    _pendingMessageData = null;
+    _markPendingNavigationConsumed();
     final routeName = 'GosuSiteDetail/$id';
     if (_topRouteName(nav) == routeName) return;
     nav.push(
@@ -1243,7 +1272,7 @@ class NotificationService {
       }
       return;
     }
-    _pendingMessageData = null;
+    _markPendingNavigationConsumed();
     const routeName = 'GosuSiteProgress';
     if (_topRouteName(nav) == routeName) return;
     nav.push(
@@ -1431,7 +1460,7 @@ class NotificationService {
         _queuePendingData(payload);
         return;
       }
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       _lastWorkRequestsOpenAt = DateTime.now();
       container.read(workRequestsRefreshProvider.notifier).state++;
       if (_topRouteName(nav) == WorkRequestsScreen.routeName) {
@@ -1479,11 +1508,11 @@ class NotificationService {
         return;
       }
       if (!canAccessWorkTasks(user)) {
-        _pendingMessageData = null;
+        _markPendingNavigationConsumed();
         _lastWorkTasksOpenAt = DateTime.now();
         return;
       }
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       _lastWorkTasksOpenAt = DateTime.now();
       container.read(workTasksRefreshProvider.notifier).state++;
       if (_topRouteName(nav) == WorkTasksScreen.routeName) {
@@ -1677,6 +1706,19 @@ class NotificationService {
     )) {
       return;
     }
+    final navKey = _issuanceDetailKey(
+      domain: domain,
+      masterId: masterId,
+      issueId: issueId,
+    );
+    final startedAt = _lastIssuanceNavigationAt;
+    if (_lastIssuanceNavigationKey == navKey &&
+        startedAt != null &&
+        DateTime.now().difference(startedAt) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastIssuanceNavigationKey = navKey;
+    _lastIssuanceNavigationAt = DateTime.now();
     final requestSeq = ++_issuanceNavigationRequestSeq;
     _navigateToIssuanceDetailInternal(
       domain: domain,
@@ -1854,6 +1896,13 @@ class NotificationService {
       _queuePendingData(data);
       return;
     }
+    final startedAt = _lastUpdateFlowAt;
+    if (startedAt != null &&
+        DateTime.now().difference(startedAt) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastUpdateFlowAt = DateTime.now();
+    _markPendingNavigationConsumed();
     final storeUrl = (data['store_url'] ?? '').toString().trim();
     await AppUpdateService.checkAndUpdateIfNeeded(
       ctx,
@@ -1901,7 +1950,7 @@ class NotificationService {
           }
         } catch (_) {}
       }
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       final routeName = 'AsReceptionDetail/$id';
       final detailRoute = MaterialPageRoute<void>(
         builder: (_) => CustomerSupportReceptionDetailScreen(logId: id),
@@ -1972,7 +2021,7 @@ class NotificationService {
           }
         } catch (_) {}
       }
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       final routeName = 'GosuCallDetail/$id';
       final detailRoute = MaterialPageRoute<void>(
         builder: (_) => GosuCallDetailScreen(id: id),
@@ -2024,7 +2073,7 @@ class NotificationService {
           }
         } catch (_) {}
       }
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       if (_topRouteName(nav) == _asDueCalendarRouteName) return;
       nav.push(
         MaterialPageRoute<void>(
@@ -2396,7 +2445,7 @@ class NotificationService {
     if (requestSeq != _callNavigationRequestSeq) return;
     final nav = navigatorKey.currentState;
     if (nav != null) {
-      _pendingMessageData = null;
+      _markPendingNavigationConsumed();
       final routeName = 'SalesCallDetail/$id';
       final detailRoute = MaterialPageRoute<void>(
         builder: (context) => SalesCallDetailScreen(id: id),
@@ -2453,6 +2502,10 @@ class NotificationService {
   static Future<void>? _tokenSyncInFlight;
   static String? _tokenSyncUserId;
 
+  /// 이 기기의 푸시를 받을 현재 로그인 사용자. 로그아웃하면 null.
+  static String? _activePushUserId;
+  static StreamSubscription<String>? _tokenRefreshSub;
+
   static bool _isFcmUnavailableError(Object e) {
     final message = e.toString();
     return message.contains('SERVICE_NOT_AVAILABLE') ||
@@ -2503,7 +2556,50 @@ class NotificationService {
     }
   }
 
+  /// 로그아웃 — 이 기기로 이전 사용자의 푸시(고객명·연락처 포함)가 오지 않게 연결을 끊는다.
+  /// 네트워크가 느려도 로그아웃을 막지 않도록 짧게만 기다리고 실패는 무시한다.
+  static Future<void> releasePushToken(String userId) async {
+    _activePushUserId = null;
+    unawaited(_tokenRefreshSub?.cancel());
+    _tokenRefreshSub = null;
+    if (!_firebaseReady) return;
+
+    Future<void> deleteDeviceRow() async {
+      final deviceKey = await _getOrCreateDeviceKey();
+      await Supabase.instance.client
+          .from('user_push_tokens')
+          .delete()
+          .eq('user_id', userId)
+          .eq('device_key', deviceKey);
+    }
+
+    Future<void> clearLegacyToken() async {
+      if (_fcmUnavailable) return;
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token == null || token.isEmpty) return;
+      await Supabase.instance.client
+          .from('users')
+          .update({'fcm_token': null})
+          .eq('id', userId)
+          .eq('fcm_token', token);
+    }
+
+    Future<void> quietly(Future<void> Function() run) async {
+      try {
+        await run();
+      } catch (e) {
+        _log('push token release failed: $e');
+      }
+    }
+
+    await Future.wait([
+      quietly(deleteDeviceRow),
+      quietly(clearLegacyToken),
+    ]).timeout(const Duration(seconds: 3), onTimeout: () => const []);
+  }
+
   static Future<void> updateTokenInSupabase(String userId) async {
+    _activePushUserId = userId;
     if (_fcmUnavailable || !_firebaseReady) return;
     final inFlight = _tokenSyncInFlight;
     if (inFlight != null && _tokenSyncUserId == userId) {
@@ -2555,6 +2651,8 @@ class NotificationService {
         if (_fcmUnavailable) return;
         continue;
       }
+      // 기다리는 사이 로그아웃했거나 다른 계정으로 바뀌었으면 등록하지 않는다.
+      if (_activePushUserId != userId) return;
       try {
         final deviceKey = await _getOrCreateDeviceKey();
         final platform = _currentPlatformLabel();
@@ -2577,6 +2675,16 @@ class NotificationService {
             .from('users')
             .update({'fcm_token': token})
             .eq('id', userId);
+        // 이 기기를 쓰던 다른 계정에 같은 토큰이 남아 있으면 그 계정 알림이 여기로 온다.
+        try {
+          await Supabase.instance.client
+              .from('users')
+              .update({'fcm_token': null})
+              .eq('fcm_token', token)
+              .neq('id', userId);
+        } catch (e) {
+          _log('stale legacy token cleanup failed: $e');
+        }
         _log(
           'FCM token sync success user=$userId platform=$platform attempt=${i + 1} tokenLen=${token.length}',
         );
@@ -2590,8 +2698,14 @@ class NotificationService {
 
   static void listenToTokenRefresh(String userId) {
     if (_fcmUnavailable || !_firebaseReady) return;
+    _activePushUserId = userId;
     try {
-      FirebaseMessaging.instance.onTokenRefresh.listen((token) async {
+      // 여러 곳에서 부르므로 앞서 건 구독은 끊고 하나만 유지한다.
+      unawaited(_tokenRefreshSub?.cancel());
+      _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((
+        token,
+      ) async {
+        if (_activePushUserId != userId) return;
         if (kDebugMode) {
           print("[NotificationService] FCM Token refreshed: $token");
         }
@@ -2846,6 +2960,7 @@ class NotificationService {
     required String body,
     required Map<String, dynamic> payload,
   }) async {
+    if (!await _isCategoryEnabled(payload)) return;
     final masterId = (payload['master_id'] ?? '').toString();
     final issueId = (payload['issue_id'] ?? '').toString();
     final tag = masterId.isEmpty

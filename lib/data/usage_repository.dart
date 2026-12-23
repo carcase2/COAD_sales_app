@@ -23,22 +23,13 @@ class UsageRepository {
     final resolvedStart =
         startYmd ?? addDaysToYmd(resolvedEnd, -(days - 1).clamp(0, 366));
 
-    final usageFuture = _client
-        .from('app_usage_daily')
-        .select(
-          'user_id, user_name, usage_date, app_opens, tab_counts, updated_at',
-        )
-        .gte('usage_date', resolvedStart)
-        .lte('usage_date', resolvedEnd)
-        .order('usage_date', ascending: false);
+    final usageFuture = _fetchDailyUsageRows(resolvedStart, resolvedEnd);
     final adminFuture = _fetchAdminUserIds();
 
     final usageRes = await usageFuture;
     final adminIds = await adminFuture;
 
-    final usageByUser = _aggregateUsage(
-      List<Map<String, dynamic>>.from(usageRes as List),
-    );
+    final usageByUser = _aggregateUsage(usageRes);
 
     final summaries =
         usageByUser.entries
@@ -61,6 +52,30 @@ class UsageRepository {
           });
 
     return summaries;
+  }
+
+  /// 사용자·날짜별 한 줄이라 기간이 길면 1,000행을 넘는다 — 끝까지 나눠 받는다.
+  Future<List<Map<String, dynamic>>> _fetchDailyUsageRows(
+    String startYmd,
+    String endYmd,
+  ) async {
+    final rows = <Map<String, dynamic>>[];
+    for (var from = 0; from < 100000; from += 1000) {
+      final res = await _client
+          .from('app_usage_daily')
+          .select(
+            'user_id, user_name, usage_date, app_opens, tab_counts, updated_at',
+          )
+          .gte('usage_date', startYmd)
+          .lte('usage_date', endYmd)
+          .order('usage_date', ascending: false)
+          .order('user_id', ascending: true)
+          .range(from, from + 999);
+      final page = List<Map<String, dynamic>>.from(res as List);
+      rows.addAll(page);
+      if (page.length < 1000) break;
+    }
+    return rows;
   }
 
   /// 시공 사진 검색 기록 · 기간 합산 (관리자 화면).

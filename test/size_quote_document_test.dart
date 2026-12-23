@@ -453,6 +453,30 @@ void main() {
     expect(fitted.lines.last.amount, 300000);
   });
 
+  test('목표가 현재 합계보다 낮으면 금액 조정이 마이너스로 들어간다', () {
+    final base = sizeQuoteFromSeed(seed: seed(), ymd: '2026-09-07');
+    final fitted = sizeQuoteFitToTarget(base, 900000);
+    expect(fitted.lines.last.amount, 900000 - base.total);
+    expect(fitted.lines.last.amount, lessThan(0));
+    expect(fitted.total, 900000);
+    expect(fitted.remainingToTarget, 0);
+    // 저장했다 다시 열어도 같다.
+    final reopened = SizeQuoteDocument.fromJson({
+      ...fitted.toJson(),
+      'lines': fitted.lines.map((e) => e.toJson()).toList(),
+    });
+    expect(reopened.total, 900000);
+    // 다시 맞춰도 조정 줄은 하나다.
+    final again = sizeQuoteFitToTarget(fitted, 950000);
+    expect(again.total, 950000);
+    expect(again.lines.where(sizeQuoteLineIsFit), hasLength(1));
+  });
+
+  test('금액 조정이 아닌 줄의 음수 단가는 0원으로 센다', () {
+    const line = SizeQuoteLine(name: '부품', unitPrice: -1000);
+    expect(line.amount, 0);
+  });
+
   test('네고가 있어도 목표 총액 최종값이 맞는다', () {
     final base = sizeQuoteFromSeed(
       seed: seed(),

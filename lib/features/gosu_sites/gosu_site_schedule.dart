@@ -111,11 +111,13 @@ Future<List<GosuSiteEvent>> loadGosuSiteEvents(
   String toYmdInclusive, {
   void Function()? onPartialFailure,
 }) async {
-  var failed = false;
+  var failures = 0;
+  Object? firstError;
   Future<List<GosuSite>> safe(Future<List<GosuSite>> f) =>
       f.catchError((Object e) {
         debugPrint('홈페이지 문의 일정 일부 불러오기 실패 $e');
-        failed = true;
+        failures++;
+        firstError ??= e;
         return <GosuSite>[];
       });
   final from = fromYmd;
@@ -128,7 +130,9 @@ Future<List<GosuSiteEvent>> loadGosuSiteEvents(
     safe(repo.fetchYmdBetween('last_tentative_install_at', from, to)),
     safe(repo.fetchYmdBetween('last_next_action_at', from, to)),
   ]);
-  if (failed) onPartialFailure?.call();
+  // 전부 실패하면 「일정 없음」으로 보이지 않게 오류로 알린다.
+  if (failures == r.length) throw firstError!;
+  if (failures > 0) onPartialFailure?.call();
   return buildGosuSiteEvents(
     visits: r[0],
     receiving: r[1],

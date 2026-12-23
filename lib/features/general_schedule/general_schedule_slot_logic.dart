@@ -413,3 +413,30 @@ int inclusiveDayCount(String startYmd, String endYmd) {
   final end = DateTime.parse(endYmd);
   return end.difference(start).inDays + 1;
 }
+
+/// 저장할 (날짜, 칸) 목록 — 여러 팀이면 둘째 팀부터 [extraTeamSlots] 에서 더한다. 중복은 한 번만.
+List<({String date, int slot})> scheduleSlotRows(
+  Map<String, int> slotMap,
+  Map<String, List<int>>? extraTeamSlots,
+) {
+  return {
+    for (final e in slotMap.entries) (date: e.key, slot: e.value),
+    for (final e in (extraTeamSlots ?? const <String, List<int>>{}).entries)
+      for (final slot in e.value.skip(1)) (date: e.key, slot: slot),
+  }.toList();
+}
+
+/// 일정 수정 때 새로 넣을 칸과, 날짜별로 지울 칸.
+({List<({String date, int slot})> add, Map<String, List<int>> removeByDate})
+diffScheduleSlotRows({
+  required List<({String date, int slot})> current,
+  required List<({String date, int slot})> next,
+}) {
+  final before = current.toSet();
+  final after = next.toSet();
+  final remove = <String, List<int>>{};
+  for (final s in before.difference(after)) {
+    remove.putIfAbsent(s.date, () => []).add(s.slot);
+  }
+  return (add: after.difference(before).toList(), removeByDate: remove);
+}

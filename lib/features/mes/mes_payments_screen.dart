@@ -1,3 +1,4 @@
+import 'package:coad_customer_calls/features/mes/mes_action.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,14 +10,15 @@ class MesPaymentsScreen extends ConsumerStatefulWidget {
   ConsumerState<MesPaymentsScreen> createState() => _MesPaymentsScreenState();
 }
 
-class _MesPaymentsScreenState extends ConsumerState<MesPaymentsScreen> {
+class _MesPaymentsScreenState extends ConsumerState<MesPaymentsScreen>
+    with MesActionMixin {
   List<dynamic> _rows = [];
   String _today = '';
 
   @override
   void initState() {
     super.initState();
-    _load();
+    guardMes(_load);
   }
 
   Future<void> _load() async {
@@ -49,10 +51,10 @@ class _MesPaymentsScreenState extends ConsumerState<MesPaymentsScreen> {
             trailing: r['status'] == 'PAID'
                 ? const Text('완료')
                 : TextButton(
-                    onPressed: () async {
+                    onPressed: mesBusy ? null : () => runMesAction(() async {
                       await ref.read(mesRepositoryProvider).post('/api/payments/${r['id']}/collect');
-                      await _load();
-                    },
+                      await reloadMes(_load);
+                    }),
                     child: const Text('입금'),
                   ),
           );

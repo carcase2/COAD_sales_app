@@ -32,6 +32,8 @@ Future<LicenseSaveResult> registerBusinessLicense(
   String memo = '',
 }) async {
   final repo = ref.read(businessLicenseRepositoryProvider);
+  // 저장 도중 화면을 닫으면 ref 를 쓸 수 없으므로 미리 잡아 둔다.
+  final uploader = ref.read(b2UploadRepositoryProvider);
   final doc =
       recognized ??
       await ref
@@ -45,9 +47,10 @@ Future<LicenseSaveResult> registerBusinessLicense(
 
   var imageUrl = '';
   try {
-    imageUrl = await ref
-        .read(b2UploadRepositoryProvider)
-        .uploadBusinessLicenseFile(filePath: file.path, userId: user.id);
+    imageUrl = await uploader.uploadBusinessLicenseFile(
+      filePath: file.path,
+      userId: user.id,
+    );
   } catch (_) {
     // 사진을 못 올려도 읽은 내용은 남긴다
   }

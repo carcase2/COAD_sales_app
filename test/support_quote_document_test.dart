@@ -9,6 +9,51 @@ import 'package:coad_customer_calls/models/region.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('다시 보내도 처음 발송일과 연결된 접수를 유지한다', () {
+    const old = SupportQuoteDocument(
+      id: 'q1',
+      customerName: '김현장',
+      ymd: '2026-08-01',
+      sentYmd: '2026-08-02',
+      callLogId: 'log-old',
+    );
+    final again = supportQuoteMarkedSent(
+      old,
+      day: '2026-09-05',
+      callLogId: 'log-new',
+    );
+    expect(again.sentYmd, '2026-08-02');
+    expect(again.callLogId, 'log-old');
+
+    const fresh = SupportQuoteDocument(
+      id: 'q2',
+      customerName: '김현장',
+      ymd: '2026-09-05',
+    );
+    final first = supportQuoteMarkedSent(
+      fresh,
+      day: '2026-09-05',
+      callLogId: 'log-new',
+    );
+    expect(first.sentYmd, '2026-09-05');
+    expect(first.callLogId, 'log-new');
+  });
+
+  test('저장 못 한 견적서만 다시 불러와도 남는다', () {
+    SupportQuoteDocument q(String id, String name) =>
+        SupportQuoteDocument(id: id, customerName: name, ymd: '2026-09-05');
+    final merged = mergeUnsyncedSupportQuotes(
+      remote: [q('1', '서버'), q('2', '서버')],
+      local: [q('1', '고침'), q('3', '새 견적'), q('4', '지운 견적')],
+      unsyncedIds: {'1', '3'},
+    );
+    expect(merged.map((e) => '${e.id}${e.customerName}'), [
+      '1고침',
+      '3새 견적',
+      '2서버',
+    ]);
+  });
+
   SupportQuoteDocument doc() => const SupportQuoteDocument(
     id: '1',
     customerName: '김현장',

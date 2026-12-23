@@ -177,7 +177,8 @@ class _SupportVisitReportSheetState
       setState(() {
         _quoteLoading = false;
         if (picked != null) {
-          _applyQuote(picked, forceNotes: true);
+          // 불러오는 동안 적은 내용은 지우지 않는다.
+          _applyQuote(picked);
         }
       });
     } catch (e) {
@@ -851,7 +852,8 @@ class _SupportVisitReportSheetState
                       ),
                       const Spacer(),
                       FilledButton(
-                        onPressed: _saving
+                        // 사진을 올리는 중에 저장하면 남은 사진이 빠진다.
+                        onPressed: _saving || _uploadBusy
                             ? null
                             : () {
                                 HapticFeedback.selectionClick();

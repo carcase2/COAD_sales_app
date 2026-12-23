@@ -21,7 +21,6 @@ import 'package:coad_customer_calls/features/customer_support/support_sites_map_
 import 'package:coad_customer_calls/features/customer_support/support_unit_price.dart';
 import 'package:coad_customer_calls/features/customer_support/support_unit_price_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/support_quote_document.dart';
-import 'package:coad_customer_calls/features/customer_support/support_quote_export.dart';
 import 'package:coad_customer_calls/features/customer_support/support_quote_writer_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/support_site_index.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_flow.dart';
@@ -217,7 +216,12 @@ class _CustomerSupportReceptionListScreenState
               visitOnly: widget.visitOnly,
               incompleteOnly: widget.incompleteOnly,
               statusId: widget.statusId,
-              limit: widget.incompleteOnly ? 400 : 150,
+              limit:
+                  widget.incompleteOnly ||
+                      widget.pendingOnly ||
+                      widget.statusId != null
+                  ? 400
+                  : 150,
             );
       Map<String, SupportConsultSnapshot> last = const {};
       try {
@@ -1218,15 +1222,10 @@ class _CustomerSupportReceptionDetailScreenState
     );
     if (!mounted) return;
     if (saved != null) {
-      SupportQuoteDocument stored = saved;
-      try {
-        stored = await ref.read(supportAsQuoteRepositoryProvider).upsert(
-          saved,
-          editorName: ref.read(authControllerProvider)?.name ??
-              ref.read(authControllerProvider)?.id,
-        );
-      } catch (_) {}
+      final stored = await saveSupportQuote(context, ref, saved);
       if (!mounted) return;
+      // 저장되지 않은 견적서로 상담을 남기지 않는다.
+      if (stored == null) return;
       if (consult == null) {
         try {
           await ref
@@ -1249,26 +1248,13 @@ class _CustomerSupportReceptionDetailScreenState
         }
       }
       if (!mounted) return;
-      final action = await showSupportQuoteExportSheet(context, doc: stored);
-      if (action == SupportQuoteViewAction.sent) {
-        final day = todayYmdSeoul();
-        try {
-          await ref
-              .read(supportAsQuoteRepositoryProvider)
-              .upsert(
-                stored.copyWith(sentYmd: day, callLogId: log.id),
-                editorName: ref.read(authControllerProvider)?.name ??
-                    ref.read(authControllerProvider)?.id,
-              );
-          await ref
-              .read(supportCallLogRepositoryProvider)
-              .markLatestQuoteSentForCallLog(
-                log.id,
-                sentYmd: day,
-                createdBy: ref.read(authControllerProvider)?.name,
-              );
-        } catch (_) {}
-      }
+      await runSupportQuoteSendFlow(
+        context,
+        ref,
+        doc: stored,
+        callLogId: log.id,
+        site: _siteFromLog(),
+      );
     }
     if (!mounted) return;
     setState(() => _changed = true);
@@ -1629,79 +1615,17 @@ class _CustomerSupportReceptionDetailScreenState
                           ),
                           onTap: () async {
                             Navigator.pop(ctx);
-                            final action = await showSupportQuoteExportSheet(
+                            await runSupportQuoteSendFlow(
                               host,
+                              ref,
                               doc: q,
+                              callLogId: _log?.id,
+                              site: _siteFromLog(),
                             );
                             // 시트는 이미 닫혔으므로 host(상세 화면)로 이어 간다.
                             if (!host.mounted) return;
-                            if (action != SupportQuoteViewAction.close) {
-                              _changed = true;
-                            }
-                            if (action == SupportQuoteViewAction.edit) {
-                              final edited = await pushSupportQuoteEditor(
-                                host,
-                                existing: q,
-                                callLogId: _log?.id,
-                                site: _siteFromLog(),
-                              );
-                              if (edited != null) {
-                                try {
-                                  await ref
-                                      .read(supportAsQuoteRepositoryProvider)
-                                      .upsert(
-                                        edited,
-                                        editorName:
-                                            ref.read(authControllerProvider)?.name ??
-                                            ref.read(authControllerProvider)?.id,
-                                      );
-                                } catch (_) {}
-                              }
-                              unawaited(_load());
-                              return;
-                            }
-                            if (action == SupportQuoteViewAction.sent) {
-                              final day = todayYmdSeoul();
-                              try {
-                                await ref
-                                    .read(supportAsQuoteRepositoryProvider)
-                                    .upsert(
-                                      q.copyWith(
-                                        sentYmd: day,
-                                        callLogId: _log?.id ?? q.callLogId,
-                                      ),
-                                      editorName:
-                                          ref.read(authControllerProvider)?.name ??
-                                          ref.read(authControllerProvider)?.id,
-                                    );
-                                final logId = (_log?.id ?? '').trim();
-                                if (logId.isNotEmpty) {
-                                  await ref
-                                      .read(supportCallLogRepositoryProvider)
-                                      .markLatestQuoteSentForCallLog(
-                                        logId,
-                                        sentYmd: day,
-                                        createdBy: ref
-                                            .read(authControllerProvider)
-                                            ?.name,
-                                      );
-                                }
-                              } catch (_) {}
-                              unawaited(_load());
-                            }
-                            if (action == SupportQuoteViewAction.unsent) {
-                              try {
-                                await ref
-                                    .read(supportAsQuoteRepositoryProvider)
-                                    .upsert(
-                                      q.copyWith(clearSentYmd: true),
-                                      editorName:
-                                          ref.read(authControllerProvider)?.name ??
-                                          ref.read(authControllerProvider)?.id,
-                                    );
-                              } catch (_) {}
-                              unawaited(_load());
-                            }
+                            _changed = true;
+                            unawaited(_load());
                           },
                         );
                       },
@@ -1729,71 +1653,15 @@ class _CustomerSupportReceptionDetailScreenState
       if (mounted) unawaited(_load());
       return;
     }
-    final action = await showSupportQuoteExportSheet(context, doc: quote);
+    await runSupportQuoteSendFlow(
+      context,
+      ref,
+      doc: quote,
+      callLogId: _log?.id,
+      site: _siteFromLog(),
+    );
     if (!mounted) return;
-    if (action == SupportQuoteViewAction.edit) {
-      final edited = await pushSupportQuoteEditor(
-        context,
-        existing: quote,
-        callLogId: _log?.id,
-        site: _siteFromLog(),
-      );
-      if (edited != null) {
-        try {
-          await ref.read(supportAsQuoteRepositoryProvider).upsert(
-            edited,
-            editorName: ref.read(authControllerProvider)?.name ??
-                ref.read(authControllerProvider)?.id,
-          );
-        } catch (_) {}
-      }
-      unawaited(_load());
-      return;
-    }
-    if (action == SupportQuoteViewAction.unsent) {
-      try {
-        await ref
-            .read(supportAsQuoteRepositoryProvider)
-            .upsert(
-              quote.copyWith(clearSentYmd: true),
-              editorName: ref.read(authControllerProvider)?.name ??
-                  ref.read(authControllerProvider)?.id,
-            );
-      } catch (_) {}
-      if (!mounted) return;
-      setState(() => _changed = true);
-      unawaited(_load());
-      return;
-    }
-    if (action != SupportQuoteViewAction.sent) return;
-    final day = todayYmdSeoul();
-    try {
-      await ref
-          .read(supportAsQuoteRepositoryProvider)
-          .upsert(
-            quote.copyWith(
-              sentYmd: day,
-              callLogId: _log?.id ?? quote.callLogId,
-            ),
-            editorName: ref.read(authControllerProvider)?.name ??
-                ref.read(authControllerProvider)?.id,
-          );
-      final logId = (_log?.id ?? '').trim();
-      if (logId.isNotEmpty) {
-        await ref.read(supportCallLogRepositoryProvider).markLatestQuoteSentForCallLog(
-          logId,
-          sentYmd: day,
-          createdBy: ref.read(authControllerProvider)?.name,
-        );
-      } else {
-        await ref.read(supportCallLogRepositoryProvider).markQuoteSent(
-          consultationId: consult.id,
-          description: consult.description,
-          sentYmd: day,
-        );
-      }
-      unawaited(refreshSupportDueReminders(ref));
-    } catch (_) {}
+    unawaited(refreshSupportDueReminders(ref));
     if (!mounted) return;
     setState(() => _changed = true);
     unawaited(_load());

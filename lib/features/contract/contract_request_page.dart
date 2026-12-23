@@ -961,10 +961,12 @@ class _ContractRequestFormPageState
   /* ---------- 품목: NEW MES 목록에서 고르기 ---------- */
 
   Future<void> _pickProduct() async {
-    final catalog = _catalog ??= await ref
-        .read(contractRequestRepositoryProvider)
-        .catalog(_uid);
+    final catalog =
+        _catalog ??
+        await ref.read(contractRequestRepositoryProvider).catalog(_uid);
     if (!mounted) return;
+    // 실패(빈 목록)는 기억하지 않는다 — 다시 누르면 다시 받는다.
+    if (catalog.isNotEmpty) _catalog = catalog;
     if (catalog.isEmpty) {
       _snack('제품 목록을 불러오지 못했습니다. 직접 입력해 주세요.');
       return;
@@ -976,7 +978,7 @@ class _ContractRequestFormPageState
       showDragHandle: true,
       builder: (_) => _ProductPicker(catalog: catalog),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       _dirty = true;
       _ctl('items').text = addContractItem(
@@ -1255,6 +1257,8 @@ class _ContractRequestFormPageState
     _readControllers();
     final site = _f.siteName.trim();
     final repo = ref.read(businessCardRepositoryProvider);
+    // 저장 도중 화면을 닫으면 ref 를 쓸 수 없으므로 미리 잡아 둔다.
+    final uploader = ref.read(b2UploadRepositoryProvider);
     final draft = businessCardDraftFromResult(card);
     try {
       final dupes = await repo.findDuplicates(user: user, card: draft);
@@ -1266,9 +1270,10 @@ class _ContractRequestFormPageState
       // 명함첩은 사진만 보여 준다. PDF 명함은 내용만 남기고 원본은 계약서 요청 첨부에 둔다.
       if (p.isImage) {
         try {
-          imageUrl = await ref
-              .read(b2UploadRepositoryProvider)
-              .uploadBusinessCardFile(filePath: p.file.path, userId: user.id);
+          imageUrl = await uploader.uploadBusinessCardFile(
+            filePath: p.file.path,
+            userId: user.id,
+          );
         } catch (_) {
           // 사진을 못 올려도 명함 정보는 남긴다
         }
@@ -1282,8 +1287,17 @@ class _ContractRequestFormPageState
         if (!p.isImage) 'PDF 명함 — 원본은 계약서 작성 요청 첨부에 있습니다.',
         card.memoWithWebsite,
       ].where((e) => e.trim().isNotEmpty).join('\n');
-      await repo.addComment(user: user, cardId: created.id, body: memo);
-      _snack('명함첩에 등록했습니다: ${created.displayName}');
+      var memoSaved = true;
+      try {
+        await repo.addComment(user: user, cardId: created.id, body: memo);
+      } catch (_) {
+        memoSaved = false; // 명함은 이미 등록됐다 — 등록 실패로 알리지 않는다
+      }
+      _snack(
+        memoSaved
+            ? '명함첩에 등록했습니다: ${created.displayName}'
+            : '명함첩에 등록했습니다: ${created.displayName} (메모는 저장하지 못했습니다)',
+      );
     } catch (e) {
       _snack('명함첩 등록 실패: ${e.toString().replaceFirst('Exception: ', '')}');
     }
