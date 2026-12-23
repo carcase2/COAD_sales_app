@@ -328,6 +328,9 @@ class _BusinessCardCropScreenState
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         leading: IconButton(
           tooltip: '취소',
           icon: const Icon(Icons.close_rounded),

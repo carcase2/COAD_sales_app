@@ -526,6 +526,9 @@ class _IssuanceNetworkGalleryScreenState
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         title: Text(widget.title),
         actions: [
           Padding(

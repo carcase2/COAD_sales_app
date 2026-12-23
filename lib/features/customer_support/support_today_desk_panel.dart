@@ -517,10 +517,8 @@ class _DeskActionRow extends StatelessWidget {
                   onAction();
                 },
                 style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 30),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 40),
                 ),
                 child: Text(
                   item.actionLabel,
@@ -552,7 +550,21 @@ class SupportTodayDeskHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(supportTodayDeskProvider);
+    final headerAlert = !async.hasError || async.isLoading
+        ? this.headerAlert
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ?this.headerAlert,
+              TextButton.icon(
+                onPressed: () => ref.invalidate(supportTodayDeskProvider),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('현황을 불러오지 못했습니다 · 다시 시도'),
+              ),
+            ],
+          );
     return async.when(
+      skipError: true,
       data: (desk) => SupportTodayDeskCard(
         desk: desk,
         headerAlert: headerAlert,

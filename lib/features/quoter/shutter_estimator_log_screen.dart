@@ -42,6 +42,7 @@ class _ShutterEstimatorLogScreenState
   }
 
   Future<void> _load() async {
+    final days = _periodDays;
     final user = ref.read(authControllerProvider);
     if (!isAppAdmin(user)) {
       setState(
@@ -61,10 +62,10 @@ class _ShutterEstimatorLogScreenState
       final bundle = await ref
           .read(shutterRepositoryProvider)
           .fetchEstimatorLogs(since: since, limit: 200);
-      if (!mounted) return;
+      if (!mounted || days != _periodDays) return;
       setState(() => _data = AsyncData(bundle));
     } catch (e, st) {
-      if (!mounted) return;
+      if (!mounted || days != _periodDays) return;
       setState(() => _data = AsyncError(e, st));
     }
   }

@@ -125,6 +125,9 @@ class _BusinessCardImageViewer extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         title: Text(
           title,
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),

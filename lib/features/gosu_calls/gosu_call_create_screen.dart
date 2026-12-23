@@ -837,6 +837,9 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
           title: const Text('자동문의고수 접수'),
           backgroundColor: accent,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           leading: IconButton(
             icon: const Icon(Icons.close_rounded),
             onPressed: () async {

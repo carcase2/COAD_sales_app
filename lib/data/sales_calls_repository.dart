@@ -807,7 +807,7 @@ class SalesCallsRepository {
   Future<SalesCall> updateCall(String id, Map<String, dynamic> body) async {
     try {
       await _client.from('sales_calls').update(body).eq('id', id);
-      return fetchCallById(id);
+      return await fetchCallById(id);
     } catch (e) {
       throw ApiException('수정에 실패했습니다: $e');
     }

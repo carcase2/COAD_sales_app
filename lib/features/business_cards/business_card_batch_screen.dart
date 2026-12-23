@@ -295,6 +295,9 @@ class _BusinessCardBatchScreenState
           centerTitle: true,
           backgroundColor: scheme.primary,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           iconTheme: const IconThemeData(color: Colors.white),
           actions: [
             if (selectable.isNotEmpty)

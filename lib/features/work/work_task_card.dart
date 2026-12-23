@@ -148,10 +148,8 @@ class WorkTaskCard extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: busy ? null : onStart,
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(52, 36),
+                        minimumSize: const Size(56, 44),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: VisualDensity.compact,
                       ),
                       child: const Text('시작'),
                     ),

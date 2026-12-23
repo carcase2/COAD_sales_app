@@ -124,9 +124,10 @@ Future<Map<String, List<Map<String, dynamic>>>> loadShutterPrices({
     }
   }
 
-  final grid = await fetchGrid();
-  final unit = await fetchUnit();
-  final company = await loadCompany();
+  final loaded = await Future.wait([fetchGrid(), fetchUnit(), loadCompany()]);
+  final grid = loaded[0];
+  final unit = loaded[1];
+  final company = loaded[2];
   await writeShutterPriceCache(
     prefs,
     grid: grid,

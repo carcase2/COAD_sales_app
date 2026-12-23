@@ -94,7 +94,10 @@ class _CustomerSupportScheduleCalendarScreenState
   String _toYmd(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  int _loadGen = 0;
+
   Future<void> _loadMonth() async {
+    final gen = ++_loadGen;
     setState(() {
       _loading = true;
       _error = null;
@@ -116,7 +119,7 @@ class _CustomerSupportScheduleCalendarScreenState
         final teams = await teamsFuture;
         teamsById = {for (final t in teams) t.id: t};
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _events = rows;
         _teamsById = teamsById;
@@ -130,7 +133,7 @@ class _CustomerSupportScheduleCalendarScreenState
         });
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _error = e;
         _loading = false;

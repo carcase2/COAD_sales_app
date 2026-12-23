@@ -273,7 +273,7 @@ bool overdueInstallMatchesRequestFilter({
 
 String overdueInstallRequestBadge({required int taxRequestCount}) {
   if (taxRequestCount <= 0) return '미요청';
-  return '요청 ${taxRequestCount}건';
+  return '요청 $taxRequestCount건';
 }
 
 List<String> overdueInstallUniqueNames(Iterable<String> names) {

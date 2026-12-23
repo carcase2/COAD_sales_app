@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/data/business_card_repository.dart';
 import 'package:coad_customer_calls/models/app_user.dart';
@@ -35,6 +36,7 @@ class _MailRecipientSheet extends StatefulWidget {
 class _MailRecipientSheetState extends State<_MailRecipientSheet> {
   final _q = TextEditingController();
   Timer? _debounce;
+  int _loadSeq = 0;
   bool _loading = true;
   String? _error;
   List<BusinessCard> _items = const [];
@@ -60,6 +62,7 @@ class _MailRecipientSheetState extends State<_MailRecipientSheet> {
   }
 
   Future<void> _load(String raw) async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -70,15 +73,15 @@ class _MailRecipientSheetState extends State<_MailRecipientSheet> {
         query: raw.trim(),
         limit: 40,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _items = businessCardsForMailRecipient(raw, result.items);
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
-        _error = '$e';
+        _error = koreanErrorMessage(e);
         _loading = false;
         _items = const [];
       });

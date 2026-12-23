@@ -383,18 +383,19 @@ class _StandardUnitPriceScreenState
       if (mounted) setState(() => _similarQuotes = const []);
       return;
     }
+    final w = _widthMm;
+    final h = _heightMm;
+    // 그사이 모델·규격이 바뀌었으면 늦게 온 결과는 버린다.
+    bool stale() =>
+        !mounted || modelId != _modelId || w != _widthMm || h != _heightMm;
     try {
       final rows = await ref
           .read(sizeQuoteRepositoryProvider)
-          .listSimilar(
-            modelId: modelId,
-            widthMm: _widthMm,
-            heightMm: _heightMm,
-          );
-      if (!mounted) return;
+          .listSimilar(modelId: modelId, widthMm: w, heightMm: h);
+      if (stale()) return;
       setState(() => _similarQuotes = rows);
     } catch (_) {
-      if (!mounted) return;
+      if (stale()) return;
       setState(() => _similarQuotes = const []);
     }
   }

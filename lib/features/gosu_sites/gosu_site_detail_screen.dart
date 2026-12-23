@@ -354,6 +354,9 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
           title: Text(_site.displayName),
           backgroundColor: accent,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           actions: [
             IconButton(
               tooltip: '고수에서 열기',
@@ -949,6 +952,9 @@ class GosuSiteDetailLoader extends ConsumerWidget {
             title: const Text('홈페이지 문의'),
             backgroundColor: AppTokens.gosuAccent(scheme),
             foregroundColor: Colors.white,
+            titleTextStyle: Theme.of(
+              context,
+            ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           ),
           body: Center(
             child: snap.connectionState != ConnectionState.done

@@ -37,6 +37,8 @@ class _HomeSupportCalendarPanelState
   List<SupportScheduleEvent> _events = const [];
   bool _loading = true;
   Object? _error;
+  /// 달을 빨리 넘길 때 늦게 온 이전 달 결과를 버린다.
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -53,6 +55,7 @@ class _HomeSupportCalendarPanelState
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -62,13 +65,13 @@ class _HomeSupportCalendarPanelState
       final rows = await ref
           .read(supportCallLogRepositoryProvider)
           .listScheduleEvents(fromYmd: range.$1, toYmdInclusive: range.$2);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _events = rows;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -139,8 +142,11 @@ class _HomeSupportCalendarPanelState
   }
 
   Future<void> _refresh() async {
-    await _load();
-    await widget.onRefresh?.call();
+    final parentRefresh = widget.onRefresh;
+    await Future.wait([
+      _load(),
+      if (parentRefresh != null) parentRefresh(),
+    ]);
   }
 
   Future<void> _showDayEventsSheet(DateTime day) async {

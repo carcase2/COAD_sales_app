@@ -125,6 +125,7 @@ class AppUpdateService {
       if (!cooldownOk) return;
 
       _lastInUsePromptAt = now;
+      if (!context.mounted) return;
       await _showOptionalUpdateDialog(context, policy);
     } catch (e) {
       debugPrint('사용 중 업데이트 체크 실패: $e');
@@ -172,6 +173,7 @@ class AppUpdateService {
       }
 
       if (showUpToDateMessage) {
+        if (!context.mounted) return;
         await _runUserInitiatedUpdate(
           context,
           policy: policy,
@@ -187,7 +189,7 @@ class AppUpdateService {
           !_optionalDialogShown &&
           promptOptionalUpdate) {
         // 정책상 새 버전이어도 Play에 없으면 팝업/스토어 이동하지 않음
-        if (await _isPlayUpdateAvailable()) {
+        if (await _isPlayUpdateAvailable() && context.mounted) {
           _optionalDialogShown = true;
           await _showOptionalUpdateDialog(
             context,
@@ -246,6 +248,7 @@ class AppUpdateService {
       return;
     }
 
+    if (!context.mounted) return;
     await _openStoreForInstall(
       context,
       policy: policy,
@@ -590,6 +593,7 @@ class AppUpdateService {
       return;
     }
 
+    if (!context.mounted) return;
     await _fallbackToStoreOrNotify(
       context,
       policy: policy,

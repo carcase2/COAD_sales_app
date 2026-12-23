@@ -972,10 +972,18 @@ class _QuoterScreenState extends ConsumerState<QuoterScreen> {
 
   Future<void> _refreshPricesManually() async {
     final prefs = ref.read(appDependenciesProvider).prefs;
-    // 1회성 강제 갱신: 캐시 삭제 후 invalidate (sticky forceNetwork 없음)
-    await clearShutterPriceCache(prefs);
-    ref.invalidate(shutterPricesFutureProvider);
+    // 먼저 받아 캐시를 덮어쓴 뒤 교체한다 — 실패해도 기존 단가로 계속 견적할 수 있다.
+    final repo = ref.read(shutterRepositoryProvider);
     try {
+      await loadShutterPrices(
+        prefs: prefs,
+        fetchGrid: repo.fetchGridPrices,
+        fetchUnit: repo.fetchUnitPrices,
+        fetchCompany: repo.fetchCompanyPrices,
+        forceRefresh: true,
+      );
+      if (!mounted) return;
+      ref.invalidate(shutterPricesFutureProvider);
       await ref.read(shutterPricesFutureProvider.future);
       if (!mounted) return;
       setState(() {

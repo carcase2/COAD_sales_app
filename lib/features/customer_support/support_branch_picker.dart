@@ -149,7 +149,7 @@ Future<String?> pickSupportBranch({
     final addresses = await loadAddresses();
     final regions = await ref.read(regionsRawProvider.future);
     if (!context.mounted) return null;
-    return showSupportBranchPicker(
+    return await showSupportBranchPicker(
       context,
       title: title,
       subtitle: subtitle,

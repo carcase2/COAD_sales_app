@@ -101,7 +101,7 @@ bool searchTextMatches(String text, String query) =>
 /// 일반 부분 일치 + 전화번호처럼 하이픈이 달라도 숫자열 일치.
 List<(int, int)> searchHighlightRanges(String text, String query) {
   final words =
-      query.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+      query.trim().split(_spaceRe).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty || text.isEmpty) return const [];
 
   final raw = <(int, int)>[];
@@ -109,7 +109,7 @@ List<(int, int)> searchHighlightRanges(String text, String query) {
     for (final m in RegExp(RegExp.escape(w), caseSensitive: false).allMatches(text)) {
       raw.add((m.start, m.end));
     }
-    final digits = w.replaceAll(RegExp(r'\D'), '');
+    final digits = w.replaceAll(_nonDigitRe, '');
     if (digits.length >= 3) {
       raw.addAll(_digitMatchRanges(text, digits));
     }
@@ -152,3 +152,6 @@ List<(int, int)> _digitMatchRanges(String text, String digits) {
   }
   return out;
 }
+
+final _spaceRe = RegExp(r'\s+');
+final _nonDigitRe = RegExp(r'\D');

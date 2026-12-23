@@ -132,6 +132,9 @@ class _GosuSiteVisitCalendarScreenState
         title: const Text('홈페이지 문의 달력'),
         backgroundColor: accent,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
       ),
       body: Column(
         children: [

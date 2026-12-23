@@ -160,7 +160,7 @@ List<WorkTask> searchWorkTasks(List<WorkTask> tasks, String query) {
 }
 
 String _searchKey(String text) =>
-    text.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    text.toLowerCase().replaceAll(_spaceRe, '');
 
 /// 범위에 맞는 업무. 「내 업무」는 담당에 내 메일, 「내가 요청」은 요청인이 내 이름.
 List<WorkTask> scopeWorkTasks(
@@ -717,3 +717,5 @@ class WorkTaskUndo {
     completedDate: (json['completedDate'] ?? '').toString(),
   );
 }
+
+final _spaceRe = RegExp(r'\s+');

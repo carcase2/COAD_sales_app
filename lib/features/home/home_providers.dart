@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:coad_customer_calls/features/home/home_navigation.dart'
+    show invalidateHomeSalesCaches;
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/data/sales_call_consultation.dart';
 import 'package:coad_customer_calls/data/sales_calls_repository.dart';
@@ -766,10 +768,11 @@ final hubPendingUncalledCallsProvider =
     FutureProvider.autoDispose<List<SalesCall>>((ref) async {
       final anchor = ref.watch(homeHubFlowAnchorYmdProvider);
       final repo = ref.watch(salesCallsRepositoryProvider);
+      final overridesFuture = _pendingUncalledOverrides(ref);
       final calls = await repo.fetchPendingUncalledLite(
         fromYmd: pendingUncalledFromYmd(anchor),
       );
-      final overrides = await _pendingUncalledOverrides(ref);
+      final overrides = await overridesFuture;
       return applyCallDisplayOverrides(calls, overrides, DateTime.now());
     });
 
@@ -790,6 +793,7 @@ final hubOverdueFollowCallsProvider =
     FutureProvider.autoDispose<List<SalesCall>>((ref) async {
       final today = todayYmdSeoul();
       final repo = ref.watch(salesCallsRepositoryProvider);
+      final overridesFuture = _pendingUncalledOverrides(ref);
       final calls = await repo.fetchCallsAllPages(
         followRangeStart: addDaysToYmd(today, -overdueFollowLookbackDays),
         followRangeEndInclusive: addDaysToYmd(today, -1),
@@ -798,7 +802,7 @@ final hubOverdueFollowCallsProvider =
         includeCallHistory: false,
         cacheLocally: false,
       );
-      final overrides = await _pendingUncalledOverrides(ref);
+      final overrides = await overridesFuture;
       final applied = applyCallDisplayOverrides(
         calls,
         overrides,
@@ -1070,6 +1074,7 @@ Future<({int count, int synced})> refreshPendingSyncCount(
     synced = await repo.syncPendingCalls();
     count = await repo.getPendingCount();
     ref.read(pendingSyncCountProvider.notifier).state = count;
+    if (synced > 0) invalidateHomeSalesCaches(ref.invalidate);
   }
   return (count: count, synced: synced);
 }

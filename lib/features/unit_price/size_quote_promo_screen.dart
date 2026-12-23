@@ -126,7 +126,11 @@ class _SizeQuotePromoScreenState extends ConsumerState<SizeQuotePromoScreen> {
   Future<void> _loadImages() async {
     final modelId = _modelId;
     if (modelId == null || modelId.isEmpty) {
-      setState(() => _items = const []);
+      setState(() {
+        _items = const [];
+        _loading = false;
+        _error = null;
+      });
       return;
     }
     setState(() {
@@ -135,13 +139,13 @@ class _SizeQuotePromoScreenState extends ConsumerState<SizeQuotePromoScreen> {
     });
     try {
       final items = await _repo.listPromoImages(modelId);
-      if (!mounted) return;
+      if (!mounted || modelId != _modelId) return;
       setState(() {
         _items = items;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || modelId != _modelId) return;
       setState(() {
         _error = e;
         _loading = false;

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/data/business_card_repository.dart';
@@ -456,7 +457,7 @@ class _MailSendPageState extends ConsumerState<MailSendPage> {
     } catch (e) {
       if (!mounted) return;
       ref.invalidate(mailSendsProvider);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -483,7 +484,7 @@ class _MailSendPageState extends ConsumerState<MailSendPage> {
       error: (e, _) => AppEmpty(
         icon: Icons.cloud_off_rounded,
         message: '메일 자료를 불러오지 못했습니다.',
-        detail: '$e',
+        detail: koreanErrorMessage(e),
         actionLabel: '다시 시도',
         onAction: () => ref.invalidate(mailCatalogProvider),
       ),

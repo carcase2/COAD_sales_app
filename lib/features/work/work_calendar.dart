@@ -61,8 +61,7 @@ class WorkMonthMarks extends StatelessWidget {
           children: [
             IconButton(
               tooltip: week ? '지난주' : '지난달',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               padding: EdgeInsets.zero,
               onPressed: () => onShift(-1),
               icon: const Icon(Icons.chevron_left_rounded),
@@ -78,16 +77,11 @@ class WorkMonthMarks extends StatelessWidget {
             ),
             TextButton(
               onPressed: onToday,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
               child: const Text('오늘'),
             ),
             IconButton(
               tooltip: week ? '다음주' : '다음달',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               padding: EdgeInsets.zero,
               onPressed: () => onShift(1),
               icon: const Icon(Icons.chevron_right_rounded),
@@ -217,7 +211,7 @@ class _SpanChoice extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Text(
             label,
             style: TextStyle(

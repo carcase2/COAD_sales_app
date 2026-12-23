@@ -85,7 +85,7 @@ class _BusinessCardListScreenState
     });
   }
 
-  Future<void> _reload() async {
+  Future<void> _reload({bool keepItems = false}) async {
     final user = ref.read(authControllerProvider);
     if (user == null || !canAccessBusinessCards(user)) {
       setState(() {
@@ -96,7 +96,7 @@ class _BusinessCardListScreenState
     }
     final seq = ++_requestSeq;
     setState(() {
-      _loading = true;
+      _loading = !keepItems || _items.isEmpty;
       _loadingMore = false;
       _error = null;
       _activeQuery = _queryCtrl.text.trim();
@@ -114,6 +114,13 @@ class _BusinessCardListScreenState
       });
     } catch (e) {
       if (!mounted || seq != _requestSeq) return;
+      if (keepItems && _items.isNotEmpty) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(koreanErrorMessage(e))),
+        );
+        return;
+      }
       setState(() {
         _error = e;
         _loading = false;
@@ -238,7 +245,9 @@ class _BusinessCardListScreenState
             BusinessCardDetailScreen(cardId: card.id, initial: card),
       ),
     );
-    if (changed == true && mounted) unawaited(_reload());
+    if (changed == true && mounted) {
+      unawaited(_reload(keepItems: true));
+    }
   }
 
   @override
@@ -257,6 +266,9 @@ class _BusinessCardListScreenState
               centerTitle: true,
               backgroundColor: scheme.primary,
               foregroundColor: Colors.white,
+              titleTextStyle: Theme.of(
+                context,
+              ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
               iconTheme: const IconThemeData(color: Colors.white),
             )
           : null,
@@ -439,7 +451,7 @@ class _BusinessCardListScreenState
       );
     }
     return RefreshIndicator(
-      onRefresh: _reload,
+      onRefresh: () => _reload(keepItems: true),
       child: ListView.separated(
         controller: _scrollCtrl,
         physics: const AlwaysScrollableScrollPhysics(),

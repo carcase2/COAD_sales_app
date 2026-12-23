@@ -52,7 +52,7 @@ class GeneralScheduleAlarmContext {
     if (earliestEmptySlotYmd != null && earliestEmptySlotNumber != null) {
       lines.add(
         '가장 빠른 빈 칸: ${formatYmdFlowLabelKo(earliestEmptySlotYmd!)} '
-        '(${earliestEmptySlotNumber}칸)',
+        '($earliestEmptySlotNumber칸)',
       );
     } else {
       lines.add('가장 빠른 빈 칸: 없음');

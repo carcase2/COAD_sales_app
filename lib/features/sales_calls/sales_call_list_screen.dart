@@ -398,6 +398,18 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
     });
   }
 
+  /// 상세에서 돌아오면 그 한 건만 다시 읽는다 — 스크롤과 더 불러온 목록을 지킨다.
+  Future<void> _refreshReturnedCall(String id) async {
+    try {
+      final fresh = await ref
+          .read(salesCallsRepositoryProvider)
+          .fetchCallById(id);
+      if (mounted) _applyDetailReturn(fresh);
+    } catch (e) {
+      debugPrint('상세 복귀 갱신 실패: $e');
+    }
+  }
+
   /// 캐시를 먼저 보여주고 서버 1페이지를 가져오는 핵심 로직.
   Future<void> _loadWithCache() async {
     final generation = ++_loadGeneration;
@@ -449,7 +461,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
 
     // 2. 서버 첫 페이지
     try {
-      if (_items.isEmpty && generation == _loadGeneration) {
+      if (mounted && _items.isEmpty && generation == _loadGeneration) {
         setState(() => _isLoading = true);
       }
 
@@ -954,6 +966,8 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
       _scrollActiveAssigneeChipIntoView(sortedAssignees);
     }
 
+    final isPendingMode = widget.mode == ListQueryMode.pendingUncalled;
+    final todayYmd = todayYmdSeoul();
     return Column(
       children: [
         if (widget.embedded) _buildEmbeddedSearchBar(),
@@ -1128,9 +1142,6 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                         );
                       }
                       final c = filteredItems[i];
-                      final isPendingMode =
-                          widget.mode == ListQueryMode.pendingUncalled;
-                      final todayYmd = todayYmdSeoul();
                       final receptionYmd = isPendingMode
                           ? salesCallReceptionYmd(c)
                           : '';
@@ -1201,8 +1212,9 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                               });
                             } else if (result is SalesCall) {
                               _applyDetailReturn(result);
+                            } else {
+                              await _refreshReturnedCall(c.id);
                             }
-                            await _loadWithCache();
                           },
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -1225,7 +1237,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                     Expanded(
                                       child: SearchHighlightText(
                                         text: c.customerName ?? '(이름 없음)',
-                                        query: _searchQuery,
+                                        query: _debouncedSearchQuery,
                                         style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w800,
@@ -1248,7 +1260,8 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                 ),
                                 if (showElapsed || isCarriedOver) ...[
                                   const SizedBox(height: 4),
-                                  Row(
+                                  Wrap(
+                                    runSpacing: 4,
                                     children: [
                                       if (isCarriedOver) ...[
                                         Container(
@@ -1357,7 +1370,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                             .withValues(alpha: 0.6),
                                       ),
                                       const SizedBox(width: 4),
-                                      Expanded(
+                                      Flexible(
                                         child: Text(
                                           '${c.regionSido != null ? '[${c.regionSido}] ' : ''}${c.regionName ?? ''}'
                                               .trim(),
@@ -1381,13 +1394,17 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                             .withValues(alpha: 0.6),
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        c.productCategoryName!,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: scheme.onSurfaceVariant
-                                              .withValues(alpha: 0.7),
-                                          fontWeight: FontWeight.w500,
+                                      Flexible(
+                                        child: Text(
+                                          c.productCategoryName!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: scheme.onSurfaceVariant
+                                                .withValues(alpha: 0.7),
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1409,7 +1426,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                         ),
                                         child: SearchHighlightText(
                                           text: c.customerPhone ?? '번호 없음',
-                                          query: _searchQuery,
+                                          query: _debouncedSearchQuery,
                                           style: TextStyle(
                                             fontSize: 15,
                                             fontWeight: FontWeight.w700,
@@ -1454,8 +1471,9 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                               });
                                             } else if (result is SalesCall) {
                                               _applyDetailReturn(result);
+                                            } else {
+                                              await _refreshReturnedCall(c.id);
                                             }
-                                            await _loadWithCache();
                                           },
                                         ),
                                       ),
@@ -1537,7 +1555,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                     ),
                                     child: SearchHighlightText(
                                       text: c.inquiryContent!,
-                                      query: _searchQuery,
+                                      query: _debouncedSearchQuery,
                                       style: TextStyle(
                                         fontSize: 14,
                                         color: scheme.onSurface.withValues(

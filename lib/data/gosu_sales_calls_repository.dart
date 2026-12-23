@@ -156,6 +156,8 @@ class GosuSalesCallsRepository {
           GosuListMode.dateRange ||
           GosuListMode.todayUpdated ||
           GosuListMode.updatedRange ||
+          GosuListMode.awaitingFollowUp ||
+          GosuListMode.activeFollowUp ||
           GosuListMode.all => 1000,
           _ => listPageSize,
         };
@@ -263,7 +265,7 @@ class GosuSalesCallsRepository {
           .from('gosu_sales_calls')
           .update({'next_scheduled_date': ymd})
           .eq('id', callId);
-      return fetchById(callId);
+      return await fetchById(callId);
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('예정일 변경에 실패했습니다. $e');
@@ -432,7 +434,7 @@ class GosuSalesCallsRepository {
           'created_by': createdBy,
         });
       }
-      return fetchById(row['id'].toString());
+      return await fetchById(row['id'].toString());
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('자동문의고수 접수에 실패했습니다. $e');
@@ -456,7 +458,7 @@ class GosuSalesCallsRepository {
         );
       }
       await _client.from('gosu_sales_calls').update(next).eq('id', id);
-      return fetchById(id);
+      return await fetchById(id);
     } catch (e) {
       if (e is ApiException) rethrow;
       throw ApiException('수정에 실패했습니다. $e');
@@ -565,7 +567,7 @@ class GosuSalesCallsRepository {
             'p_call_time': parts.hms,
           },
         );
-        return fetchById(callId);
+        return await fetchById(callId);
       } catch (e) {
         if (!_rpcMissing(e)) rethrow;
       }
@@ -598,7 +600,7 @@ class GosuSalesCallsRepository {
           })
           .eq('id', callId);
 
-      return fetchById(callId);
+      return await fetchById(callId);
     } catch (e) {
       if (e is ApiException) rethrow;
       debugPrint('gosu saveFollowUp 실패: $e');

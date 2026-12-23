@@ -123,7 +123,7 @@ class _ReceptionCreateHostScreenState
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (!await _confirmLeave()) return;
-        if (!mounted) return;
+        if (!context.mounted) return;
         Navigator.of(context).pop();
       },
       child: Scaffold(
@@ -131,6 +131,9 @@ class _ReceptionCreateHostScreenState
           title: const Text('새 접수'),
           backgroundColor: accent,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           leading: IconButton(
             icon: const Icon(Icons.close_rounded),
             onPressed: () async {

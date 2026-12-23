@@ -105,6 +105,9 @@ class _SalesCallDayFollowPagerScreenState
         titleSpacing: 0,
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: scheme.onPrimary),
         actions: [
           IconButton(
             tooltip: '오늘 팔로우',

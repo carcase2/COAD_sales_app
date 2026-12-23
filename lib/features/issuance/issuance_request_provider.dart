@@ -128,9 +128,11 @@ String issuanceRequestOwnerName(IssuanceRequestRow row) {
   return (row.master['created_by'] ?? '').toString().trim();
 }
 
+final _ownerSpaceRe = RegExp(r'\s+');
+
 /// 이름 비교용 정규화 — 공백 차이("김경덕 " vs "김경덕")·연속 공백·대소문자 무시.
 String _normalizeOwnerName(String raw) =>
-    raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    raw.trim().replaceAll(_ownerSpaceRe, ' ').toLowerCase();
 
 /// 내 요청 판별.
 ///
@@ -1117,17 +1119,18 @@ final issuanceRequestBadgeCountProvider = FutureProvider<int>((ref) async {
   );
   if (user == null) return 0;
   final service = ref.read(issuanceRequestServiceProvider);
-  final taxCount = await service.fetchMyRequestBadgeCount(
-    IssuanceDomain.taxInvoice,
-    userName: user.name,
-    userId: user.id,
-  );
-  final bondCount = await service.fetchMyRequestBadgeCount(
-    IssuanceDomain.performanceBond,
-    userName: user.name,
-    userId: user.id,
-  );
-  return taxCount + bondCount;
+  final counts = await Future.wait([
+    for (final domain in const [
+      IssuanceDomain.taxInvoice,
+      IssuanceDomain.performanceBond,
+    ])
+      service.fetchMyRequestBadgeCount(
+        domain,
+        userName: user.name,
+        userId: user.id,
+      ),
+  ]);
+  return counts[0] + counts[1];
 });
 
 /// 허브·도메인 탭용 경량 발급대기 건수 (웹 배지 API와 동일 규칙).
@@ -1140,13 +1143,13 @@ final issuancePendingCountProvider =
 
 /// 허브 등 — 전체 발급대기 건수 합산.
 final issuanceRequestTotalBadgeCountProvider = FutureProvider<int>((ref) async {
-  final taxCount = await ref.watch(
-    issuancePendingCountProvider(IssuanceDomain.taxInvoice).future,
-  );
-  final bondCount = await ref.watch(
-    issuancePendingCountProvider(IssuanceDomain.performanceBond).future,
-  );
-  return taxCount + bondCount;
+  final counts = await Future.wait([
+    ref.watch(issuancePendingCountProvider(IssuanceDomain.taxInvoice).future),
+    ref.watch(
+      issuancePendingCountProvider(IssuanceDomain.performanceBond).future,
+    ),
+  ]);
+  return counts[0] + counts[1];
 });
 
 /// [issuanceBadgeLoadEnabledProvider]가 켜진 뒤에만 실제 건수를 조회.

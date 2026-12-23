@@ -44,9 +44,8 @@ class CustomerSupportHubScreen extends ConsumerWidget {
 
     final scheme = Theme.of(context).colorScheme;
     final accent = AppTokens.customerSupportAccent(scheme);
-    final desk =
-        ref.watch(supportDeskCountsProvider).valueOrNull ??
-        SupportDeskCounts.empty;
+    final deskAsync = ref.watch(supportDeskCountsProvider);
+    final desk = deskAsync.valueOrNull ?? SupportDeskCounts.empty;
 
     Future<void> openThenRefresh(Future<void> Function() open) async {
       await open();
@@ -70,6 +69,14 @@ class CustomerSupportHubScreen extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           _BoardHeader(accent: accent, scheme: scheme),
+          if (deskAsync.isLoading) const LinearProgressIndicator(minHeight: 2),
+          if (deskAsync.hasError && !deskAsync.isLoading)
+            ListTile(
+              leading: Icon(Icons.cloud_off_outlined, color: scheme.error),
+              title: const Text('건수를 불러오지 못했습니다'),
+              subtitle: const Text('눌러서 다시 시도'),
+              onTap: () => invalidateSupportWorkCaches(ref),
+            ),
           if (desk.hasAttention) ...[
             const SizedBox(height: 12),
             Material(

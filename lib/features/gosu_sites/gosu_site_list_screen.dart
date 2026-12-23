@@ -252,6 +252,9 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
         title: const Text('홈페이지 문의 (고수)'),
         backgroundColor: accent,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         actions: [
           IconButton(
             tooltip: '방문 달력',

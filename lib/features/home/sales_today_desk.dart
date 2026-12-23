@@ -25,10 +25,14 @@ class SalesDeskItem {
 
 final salesTodayDeskProvider = FutureProvider<List<SalesDeskItem>>((ref) async {
   final today = todayYmdSeoul();
-  final receptions = await ref.watch(hubDayReceptionCallsProvider(today).future);
-  final follow = await ref.watch(
-    calendarFollowRangeProvider((startYmd: today, endYmd: today)).future,
-  );
+  final loaded = await Future.wait([
+    ref.watch(hubDayReceptionCallsProvider(today).future),
+    ref.watch(
+      calendarFollowRangeProvider((startYmd: today, endYmd: today)).future,
+    ),
+  ]);
+  final receptions = loaded[0];
+  final follow = loaded[1];
   final loginName = ref.watch(authControllerProvider)?.name.trim();
   final overrides =
       ref.watch(tempManagerOverridesProvider).valueOrNull ?? const [];
@@ -91,7 +95,27 @@ class SalesTodayDeskHost extends ConsumerWidget {
         padding: EdgeInsets.symmetric(vertical: 8),
         child: LinearProgressIndicator(minHeight: 2),
       ),
-      error: (_, _) => const SizedBox.shrink(),
+      error: (_, _) => InkWell(
+        onTap: () {
+          final today = todayYmdSeoul();
+          ref.invalidate(hubDayReceptionCallsProvider(today));
+          ref.invalidate(
+            calendarFollowRangeProvider((startYmd: today, endYmd: today)),
+          );
+          ref.invalidate(salesTodayDeskProvider);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            '오늘 할 일을 불러오지 못했습니다 · 눌러서 다시 시도',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -110,6 +134,7 @@ Future<void> _open(
       ),
     ),
   );
+  // 저장했을 때의 캐시 비우기는 상세 화면이 한다 — 보기만 했으면 다시 받지 않는다.
+  if (!context.mounted) return;
   ref.invalidate(salesTodayDeskProvider);
-  ref.invalidate(hubDayReceptionCallsProvider);
 }

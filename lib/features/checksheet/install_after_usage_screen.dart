@@ -42,6 +42,7 @@ class _InstallAfterUsageScreenState
   }
 
   Future<void> _load() async {
+    final id = _periodId;
     setState(() => _data = const AsyncLoading());
     try {
       final period = UsagePeriod.resolve(_periodId);
@@ -51,10 +52,10 @@ class _InstallAfterUsageScreenState
             startYmd: period.startYmd,
             endYmd: period.endYmd,
           );
-      if (!mounted) return;
+      if (!mounted || id != _periodId) return;
       setState(() => _data = AsyncData(report));
     } catch (e, st) {
-      if (!mounted) return;
+      if (!mounted || id != _periodId) return;
       setState(() => _data = AsyncError(e, st));
     }
   }

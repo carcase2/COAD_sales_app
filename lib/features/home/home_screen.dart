@@ -733,11 +733,11 @@ class _HomeFollowCalendarPanelState
     Widget navBtn({required IconData icon, required VoidCallback onTap}) {
       return IconButton(
         onPressed: onTap,
-        icon: Icon(icon, size: 18),
+        icon: Icon(icon, size: 22),
         style: IconButton.styleFrom(
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
-          minimumSize: const Size(26, 26),
+          minimumSize: const Size(36, 40),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       );
@@ -1135,7 +1135,22 @@ class _HomeFollowCalendarPanelState
         errorBanner: koreanErrorMessage(error),
       );
     }
-    return Center(child: Text(koreanErrorMessage(error)));
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(koreanErrorMessage(error), textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          FilledButton.tonal(
+            onPressed: () {
+              ref.invalidate(tempManagerOverridesProvider);
+              ref.invalidate(calendarFollowRangeProvider(rangeKey));
+            },
+            child: const Text('다시 시도'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildCalendarShell({

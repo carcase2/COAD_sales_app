@@ -125,7 +125,7 @@ class UxDockButton extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       height: 1.1,
                       fontWeight: FontWeight.w800,
                       color: fg,

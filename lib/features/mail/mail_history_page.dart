@@ -1,3 +1,4 @@
+import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/widgets/search_highlight_text.dart';
 import 'package:coad_customer_calls/features/mail/mail_helpers.dart';
@@ -52,7 +53,7 @@ class _MailHistoryPageState extends ConsumerState<MailHistoryPage> {
       error: (e, _) => AppEmpty(
         icon: Icons.cloud_off_rounded,
         message: '보낸 메일을 불러오지 못했습니다.',
-        detail: '$e',
+        detail: koreanErrorMessage(e),
         actionLabel: '다시 시도',
         onAction: () => ref.invalidate(mailSendsProvider),
       ),
@@ -416,7 +417,7 @@ class _FilterChip extends StatelessWidget {
         onTap: onTap,
         customBorder: const StadiumBorder(),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           child: Text(
             label,
             style: TextStyle(

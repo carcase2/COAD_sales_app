@@ -33,8 +33,8 @@ class AppMenuEntry {
 
   Iterable<String> get searchTokens => [
         title,
-        if (subtitle != null) subtitle!,
-        if (badge != null) badge!,
+        ?subtitle,
+        ?badge,
         ...keywords,
       ];
 }

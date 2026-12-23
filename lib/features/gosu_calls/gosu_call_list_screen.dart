@@ -401,7 +401,11 @@ class _GosuCallListScreenState extends ConsumerState<GosuCallListScreen> {
     );
     if (!mounted) return;
     // 상세에서 팔로업을 저장해도 pop 결과는 null 이라 항상 갱신한다.
-    await _reload(silent: changed != true);
+    // 삭제하고 돌아오면 true — 바로 빼고, 목록·스크롤은 둔 채 갱신한다.
+    if (changed == true) {
+      setState(() => _items = _items.where((r) => r.id != row.id).toList());
+    }
+    await _reload(silent: true);
   }
 
   void _openCalendar() {

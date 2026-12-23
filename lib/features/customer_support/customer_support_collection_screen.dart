@@ -67,7 +67,10 @@ class _CustomerSupportCollectionScreenState
   String _toYmd(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  int _loadGen = 0;
+
   Future<void> _load() async {
+    final gen = ++_loadGen;
     setState(() {
       _loading = true;
       _error = null;
@@ -75,24 +78,25 @@ class _CustomerSupportCollectionScreenState
     try {
       final month = seoulMonthRangeContaining(_toYmd(_focused));
       final today = todayYmdSeoul();
-      final monthRows = await ref
-          .read(supportCallLogRepositoryProvider)
-          .listScheduleEvents(fromYmd: month.$1, toYmdInclusive: month.$2);
-      final dueRows = await ref
-          .read(supportCallLogRepositoryProvider)
-          .listDueScheduleEvents(todayYmd: today);
+      final repo = ref.read(supportCallLogRepositoryProvider);
+      final loaded = await Future.wait([
+        repo.listScheduleEvents(fromYmd: month.$1, toYmdInclusive: month.$2),
+        repo.listDueScheduleEvents(todayYmd: today),
+      ]);
+      final monthRows = loaded[0];
+      final dueRows = loaded[1];
       final byKey = <String, SupportScheduleEvent>{};
       for (final e in [...dueRows, ...monthRows]) {
         if (e.kind != SupportScheduleKind.deposit) continue;
         byKey['${e.log.id}|${e.ymd}'] = e;
       }
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _events = byKey.values.toList();
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _error = e;
         _loading = false;

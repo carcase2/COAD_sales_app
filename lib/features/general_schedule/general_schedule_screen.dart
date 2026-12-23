@@ -121,13 +121,13 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
       _selectDayAndScroll(addDaysToYmd(_ymd(_selectedDay), step * 7));
       return;
     }
-    setState(() {
-      _monthFocusedDay = DateTime(
-        _monthFocusedDay.year,
-        _monthFocusedDay.month + step,
-        1,
-      );
-    });
+    final target = DateTime(
+      _monthFocusedDay.year,
+      _monthFocusedDay.month + step,
+      1,
+    );
+    _ensureHistoryWindowCovers(_ymd(target));
+    setState(() => _monthFocusedDay = target);
   }
 
   void _switchToMonthView() {
@@ -920,6 +920,7 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
         ],
       ),
       body: recordsAsync.when(
+        skipLoadingOnReload: true,
         loading: () => const AppLoading(message: '일정을 불러오는 중…'),
         error: (e, _) => AppErrorState(
           message: koreanErrorMessage(e),
@@ -1006,13 +1007,11 @@ class _GeneralScheduleScreenState extends ConsumerState<GeneralScheduleScreen> {
                         loginUserName: user.name,
                         showTableHeader: false,
                         onRefresh: _reload,
-                        onFocusedMonthChanged: (month) => setState(() {
-                          _monthFocusedDay = DateTime(
-                            month.year,
-                            month.month,
-                            1,
-                          );
-                        }),
+                        onFocusedMonthChanged: (month) {
+                            final target = DateTime(month.year, month.month, 1);
+                            _ensureHistoryWindowCovers(_ymd(target));
+                            setState(() => _monthFocusedDay = target);
+                          },
                         onPickDay: (day) => unawaited(_onMonthDayPicked(day)),
                         outsourcedCountByDate: {
                           for (final e in outsourced.entries)

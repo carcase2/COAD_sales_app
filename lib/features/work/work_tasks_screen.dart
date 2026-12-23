@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coad_customer_calls/core/network/api_exception.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/work_permissions.dart';
+import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/data/work_task_repository.dart';
 import 'package:coad_customer_calls/features/work/work_assignee_style.dart';
 import 'package:coad_customer_calls/features/work/work_calendar.dart';
@@ -12,6 +13,8 @@ import 'package:coad_customer_calls/features/work/work_task_list_page.dart';
 import 'package:coad_customer_calls/models/work_task.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
+import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart'
+    show kHomeAiFabClearance;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -103,6 +106,11 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
         _loading = false;
       });
       _touchDetail();
+      if (_board != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('새로 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.')),
+        );
+      }
     }
   }
 
@@ -293,12 +301,13 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
                   ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.all(AppTokens.spaceXl),
-                          child: Text(
-                            _error is ApiException
+                        SizedBox(
+                          height: 360,
+                          child: AppErrorState(
+                            message: _error is ApiException
                                 ? (_error! as ApiException).message
                                 : '업무를 불러오지 못했습니다.',
+                            onRetry: _load,
                           ),
                         ),
                       ],
@@ -324,11 +333,12 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     final done = _filter(board, board.recentDone).length;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
+      // 아래 여백: 홈의 AI 버튼이 마지막 바로가기를 가리지 않게.
+      padding: EdgeInsets.fromLTRB(
         AppTokens.spaceLg,
         0,
         AppTokens.spaceLg,
-        AppTokens.spaceXl,
+        widget.embedded ? kHomeAiFabClearance : AppTokens.spaceXl,
       ),
       children: [
         Row(
@@ -677,8 +687,14 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     );
   }
 
+  WorkTaskBoard? _colorsBoard;
+  Map<String, Color> _colorsCache = const {};
+
+  /// 카드마다 부르므로 같은 보드에서는 한 번만 계산한다.
   Map<String, Color> _assigneeColors(WorkTaskBoard? board) {
-    return workAssigneeColors(
+    if (identical(board, _colorsBoard)) return _colorsCache;
+    _colorsBoard = board;
+    return _colorsCache = workAssigneeColors(
       visibleWorkAssignees(
         board?.assignees ?? const [],
       ).map((person) => person.email),
@@ -2171,14 +2187,17 @@ class _AssigneeBar extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilledButton(
+              padding: const EdgeInsets.only(right: AppTokens.spaceMd),
+              child: FilledButton.icon(
                 onPressed: busy ? null : onAdd,
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size(64, 40),
+                  minimumSize: const Size(0, 40),
+                  maximumSize: const Size(double.infinity, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text('추가'),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('추가'),
               ),
             ),
           ],

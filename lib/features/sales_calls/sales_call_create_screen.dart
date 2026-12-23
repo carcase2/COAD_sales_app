@@ -253,8 +253,9 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
         if (effectiveManager.isNotEmpty) {
           body['assigned_to'] = effectiveManager;
         }
-        if (e['branch_type'] != null)
+        if (e['branch_type'] != null) {
           body['region_branch_type'] = e['branch_type'];
+        }
       }
 
       if (_uploadedImageUrls.isNotEmpty) {
@@ -626,7 +627,7 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (await _confirmDiscard() && mounted) {
+        if (await _confirmDiscard() && context.mounted) {
           Navigator.of(context).pop();
         }
       },
@@ -649,6 +650,9 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
           centerTitle: true,
           backgroundColor: scheme.primary,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           iconTheme: const IconThemeData(color: Colors.white),
           leading: IconButton(
             icon: const Icon(Icons.close_rounded),
@@ -818,7 +822,7 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
                                       salesCallReceptionYmd(c),
                                     ),
                                     c.regionName,
-                                    if (last != null) last,
+                                    ?last,
                                   ]
                                   .whereType<String>()
                                   .where((s) => s.isNotEmpty)

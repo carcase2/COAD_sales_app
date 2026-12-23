@@ -43,7 +43,7 @@ class OverdueInstallRepository {
   /// [_slimRawSelect]로 받은 행의 키 값을 원본 JSON 모양의 Map으로 되돌린다.
   static Map<String, dynamic> _slimRawFrom(Map<String, dynamic> row) => {
     for (var i = 0; i < _rawKeys.length; i++)
-      if (row.remove('rk$i') case final value?) _rawKeys[i]: value,
+      _rawKeys[i]: ?row.remove('rk$i'),
   };
 
   /// 예정일이 [fromYmd]~[toYmd] 이고 시공완료가 아닌 건.
@@ -123,11 +123,11 @@ class OverdueInstallRepository {
           .from('users')
           .select('name')
           .eq('is_active', true);
-      return parse(rows);
+      return await parse(rows);
     } catch (_) {
       try {
         final rows = await _client.from('users').select('name');
-        return parse(rows);
+        return await parse(rows);
       } catch (_) {
         return {};
       }
