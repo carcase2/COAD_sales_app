@@ -225,10 +225,8 @@ class _SupportQuoteExportSheetState
   }
 
   ButtonStyle get _compactActionStyle => FilledButton.styleFrom(
-    minimumSize: const Size(0, 36),
+    minimumSize: const Size(0, 44),
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-    visualDensity: VisualDensity.compact,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
   );
 
@@ -497,9 +495,7 @@ class _SupportQuoteExportSheetState
                       TextButton(
                         onPressed: _busy ? null : _openCloudPdf,
                         style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          minimumSize: const Size(0, 30),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(0, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
                         child: const Text(
@@ -520,9 +516,7 @@ class _SupportQuoteExportSheetState
                               }
                             },
                       style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        minimumSize: const Size(0, 30),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(0, 40),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                       child: Text(

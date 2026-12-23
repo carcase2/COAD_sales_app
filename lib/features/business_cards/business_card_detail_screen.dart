@@ -285,6 +285,9 @@ class _BusinessCardDetailScreenState
           centerTitle: true,
           backgroundColor: scheme.primary,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           iconTheme: const IconThemeData(color: Colors.white),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded),

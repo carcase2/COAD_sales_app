@@ -869,6 +869,9 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
           title: Text(_editing ? '기본 정보 수정' : '자동문의고수 상세'),
           backgroundColor: accent,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           actions: [
             if (row != null && !_loading) ...[
               if (_editing)

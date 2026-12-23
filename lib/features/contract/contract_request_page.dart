@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
@@ -84,6 +85,7 @@ class ContractRequestPageState extends ConsumerState<ContractRequestPage> {
         _error = _msg(e);
         _loading = false;
       });
+      if (_rows.isNotEmpty) _snack('새로고침하지 못했습니다. ${_msg(e)}');
     }
   }
 
@@ -567,10 +569,7 @@ class ContractRequestPageState extends ConsumerState<ContractRequestPage> {
                 : _error != null && _rows.isEmpty
                 ? ListView(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Text(_error!, textAlign: TextAlign.center),
-                      ),
+                      AppErrorState(message: _error!, onRetry: _load),
                     ],
                   )
                 : shown.isEmpty

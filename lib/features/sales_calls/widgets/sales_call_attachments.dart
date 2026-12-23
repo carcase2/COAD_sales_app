@@ -477,6 +477,9 @@ class _ImagePreviewPagerScreenState extends State<_ImagePreviewPagerScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         title: const Text('이미지'),
         actions: [
           IconButton(
@@ -496,7 +499,7 @@ class _ImagePreviewPagerScreenState extends State<_ImagePreviewPagerScreen> {
                         onTap: () async {
                           Navigator.of(ctx).pop();
                           final done = await widget.saveCurrent(_currentIndex);
-                          if (!mounted || !done) return;
+                          if (!context.mounted || !done) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(content: Text('현재 이미지를 갤러리에 저장했습니다.')),
                           );
@@ -509,7 +512,7 @@ class _ImagePreviewPagerScreenState extends State<_ImagePreviewPagerScreen> {
                         onTap: () async {
                           Navigator.of(ctx).pop();
                           final ok = await widget.saveAll();
-                          if (!mounted) return;
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text('갤러리 저장 완료: $ok/${widget.imageUrls.length}개')),
                           );

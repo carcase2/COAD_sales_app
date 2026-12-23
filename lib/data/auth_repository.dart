@@ -132,7 +132,7 @@ class AuthRepository {
       ...res,
       'groupName': groupMap?['name'] ?? res['groups']?['name'],
       'permissions': mergedPerms,
-      if (branchName != null) 'branch_name': branchName,
+      'branch_name': ?branchName,
     };
 
     final u = AppUser.fromJson(userMap);

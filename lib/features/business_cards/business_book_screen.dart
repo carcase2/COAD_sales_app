@@ -24,6 +24,9 @@ class BusinessBookScreen extends StatelessWidget {
           centerTitle: true,
           backgroundColor: scheme.primary,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           iconTheme: const IconThemeData(color: Colors.white),
           bottom: const TabBar(
             labelColor: Colors.white,

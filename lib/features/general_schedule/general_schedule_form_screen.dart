@@ -251,8 +251,17 @@ class _GeneralScheduleFormScreenState
 
     final startYmd = _ymd(_startDate);
     final endYmd = _ymd(_endDate);
-    final doorTypes =
-        ref.read(scheduleDoorTypesProvider(_branch)).valueOrNull ?? [];
+    // 도어 타입 없이 저장하면 기존 수량이 지워진다.
+    final doorTypes = ref.read(scheduleDoorTypesProvider(_branch)).valueOrNull;
+    if (doorTypes == null) {
+      ref.invalidate(scheduleDoorTypesProvider(_branch));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('도어 타입을 불러오는 중입니다. 잠시 후 다시 저장해 주세요.'),
+        ),
+      );
+      return;
+    }
     final models = _buildModels(doorTypes);
     final doorTypeCodes = _selectedDoorCodes.toList();
     final confirmed = await _confirmSlotRegistration(
@@ -263,7 +272,19 @@ class _GeneralScheduleFormScreenState
     );
     if (!confirmed || !mounted) return;
 
-    final records = await ref.refresh(scheduleRecordsProvider(_branch).future);
+    // 확인 창이 없는 경우 두 번 눌러 두 건이 생기지 않게 먼저 잠근다.
+    setState(() => _saving = true);
+    final List<GeneralScheduleRecord> records;
+    try {
+      records = await ref.refresh(scheduleRecordsProvider(_branch).future);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+      return;
+    }
     if (!mounted) return;
     final grid = buildGeneralScheduleGrid(records);
     final editingId = widget.editing?.id;
@@ -295,6 +316,7 @@ class _GeneralScheduleFormScreenState
     }
 
     if (!assignment.ok) {
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -306,7 +328,6 @@ class _GeneralScheduleFormScreenState
       return;
     }
 
-    setState(() => _saving = true);
     try {
       final repo = ref.read(scheduleRepositoryProvider(_branch));
       GeneralScheduleRecord saved;
@@ -324,6 +345,9 @@ class _GeneralScheduleFormScreenState
               ? null
               : assignment.teamSlotMap,
           outsourced: _outsourced,
+          // 이 화면에는 업체·비용 입력이 없다 — 웹에서 적은 값을 지우지 않는다.
+          outsourceTeam: widget.editing!.outsourceTeam,
+          outsourceCost: widget.editing!.outsourceCost,
         );
         saved = await repo.fetchById(widget.editing!.id);
         try {
@@ -465,7 +489,7 @@ class _GeneralScheduleFormScreenState
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (await _confirmDiscard() && mounted) {
+        if (await _confirmDiscard() && context.mounted) {
           Navigator.of(context).pop();
         }
       },

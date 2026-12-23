@@ -133,9 +133,10 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       final fresh = await ref
           .read(salesCallsRepositoryProvider)
           .fetchCallById(widget.id);
+      if (!mounted) return;
       _applyModel(fresh);
     } catch (e) {
-      if (_model == null) {
+      if (mounted && _model == null) {
         setState(() => _loadError = koreanErrorMessage(e));
       }
     } finally {
@@ -185,6 +186,10 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       _orderedCallHistory = List<Map<String, dynamic>>.from(m.callHistory);
       _selectedHistoryIdx = 0;
       _historyViewKey++;
+      final oldController = _historyPageController;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => oldController.dispose(),
+      );
       _historyPageController = PageController(initialPage: 0);
     });
   }
@@ -235,8 +240,9 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       final e = regionRow.extra;
       if (e['sido'] != null) body['region_sido'] = e['sido'];
       if (e['region'] != null) body['region_name'] = e['region'];
-      if (e['branch_type'] != null)
+      if (e['branch_type'] != null) {
         body['region_branch_type'] = e['branch_type'];
+      }
     } else {
       final m = _model;
       if (m != null) {
@@ -516,10 +522,10 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
         _applyModel(updated);
         _consultationSavedSinceOpen = true;
         unawaited(_clearConsultationDraft());
-        invalidateHomeSalesCaches(ref.invalidate);
       }
 
       if (mounted) {
+        invalidateHomeSalesCaches(ref.invalidate);
         final wasEdit = _isEditMode;
         setState(() {
           _newConsultationCtrl.clear();
@@ -738,8 +744,9 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
   }
 
   String _getNextStage(String? current) {
-    if (current == null || current.isEmpty || current == '접수' || current == '0')
+    if (current == null || current.isEmpty || current == '접수' || current == '0') {
       return '2차';
+    }
     final match = RegExp(r'(\d+)').firstMatch(current);
     if (match != null) {
       final num = int.parse(match.group(1)!);
@@ -952,6 +959,9 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
           titleSpacing: 0,
           backgroundColor: Theme.of(context).colorScheme.primary,
           foregroundColor: Theme.of(context).colorScheme.onPrimary,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Theme.of(context).colorScheme.onPrimary),
           iconTheme: IconThemeData(
             color: Theme.of(context).colorScheme.onPrimary,
           ),
@@ -2223,6 +2233,7 @@ class _SalesCallDetailScreenState extends ConsumerState<SalesCallDetailScreen> {
       _resetConsultationFollowDateCount();
       _statusId = CallStatusIds.undecided;
     }
+    if (!mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,

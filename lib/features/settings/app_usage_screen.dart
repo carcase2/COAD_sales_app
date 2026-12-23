@@ -108,16 +108,17 @@ class _AppUsageOverviewState extends ConsumerState<AppUsageOverview> {
   }
 
   Future<void> _load() async {
+    final id = _periodId;
     setState(() => _summaries = const AsyncLoading());
     try {
       final period = UsagePeriod.resolve(_periodId);
       final list = await ref
           .read(usageRepositoryProvider)
           .fetchSummaries(startYmd: period.startYmd, endYmd: period.endYmd);
-      if (!mounted) return;
+      if (!mounted || id != _periodId) return;
       setState(() => _summaries = AsyncData(list));
     } catch (e, st) {
-      if (!mounted) return;
+      if (!mounted || id != _periodId) return;
       setState(() => _summaries = AsyncError(e, st));
     }
   }

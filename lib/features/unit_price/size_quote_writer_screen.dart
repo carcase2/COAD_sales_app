@@ -335,7 +335,7 @@ class _SizeQuoteWriterScreenState extends ConsumerState<SizeQuoteWriterScreen> {
               onOpen: (d) => unawaited(_resumeDraft(d)),
               onDrop: (d) => unawaited(_dropDraft(d)),
             ),
-          if (!_loading && _error == null)
+          if ((!_loading || _items.isNotEmpty) && _error == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Align(
@@ -353,7 +353,7 @@ class _SizeQuoteWriterScreenState extends ConsumerState<SizeQuoteWriterScreen> {
               ),
             ),
           Expanded(
-            child: _loading
+            child: _loading && _items.isEmpty
                 ? const AppLoading(message: '견적 기록 불러오는 중…')
                 : _error != null
                 ? AppErrorState(

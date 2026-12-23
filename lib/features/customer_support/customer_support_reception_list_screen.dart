@@ -93,6 +93,7 @@ class _CustomerSupportReceptionListScreenState
   List<SupportCallLog> _items = const [];
   Map<String, SupportConsultSnapshot> _lastConsults = const {};
   bool _loading = true;
+  int _reloadGen = 0;
   Object? _error;
   String _query = '';
   String _branchTab = '전체';
@@ -196,8 +197,9 @@ class _CustomerSupportReceptionListScreenState
   }
 
   Future<void> _reload() async {
+    final gen = ++_reloadGen;
     setState(() {
-      _loading = true;
+      _loading = _items.isEmpty;
       _error = null;
     });
     try {
@@ -220,7 +222,10 @@ class _CustomerSupportReceptionListScreenState
       Map<String, SupportConsultSnapshot> last = const {};
       try {
         last = await repo.lastConsultSnapshots(rows.map((e) => e.id));
-      } catch (_) {}
+      } catch (_) {
+        // 이 목록은 상담 결과로 거르므로, 실패를 「없음」으로 보이면 안 된다.
+        if (_waitOutcomeLocked) rethrow;
+      }
       try {
         final raw = last;
         final sentByLog = await ref
@@ -263,14 +268,21 @@ class _CustomerSupportReceptionListScreenState
             .where((e) => last[e.id]?.outcome == widget.consultOutcome)
             .toList();
       }
-      if (!mounted) return;
+      if (!mounted || gen != _reloadGen) return;
       setState(() {
         _items = visible;
         _lastConsults = last;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _reloadGen) return;
+      if (_items.isNotEmpty) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('새로 불러오지 못했습니다. ${koreanErrorMessage(e)}')),
+        );
+        return;
+      }
       setState(() {
         _error = e;
         _loading = false;
@@ -815,6 +827,7 @@ class _CustomerSupportReceptionDetailScreenState
   List<SupportCallLog> _priorLogs = const [];
   Object? _loadError;
   bool _loading = false;
+  int _loadGen = 0;
   bool _changed = false;
   bool _busy = false;
   final _consultPageCtrl = PageController();
@@ -845,6 +858,7 @@ class _CustomerSupportReceptionDetailScreenState
       });
       return;
     }
+    final gen = ++_loadGen;
     if (_log == null) {
       setState(() {
         _loading = true;
@@ -853,60 +867,81 @@ class _CustomerSupportReceptionDetailScreenState
     }
     try {
       final repo = ref.read(supportCallLogRepositoryProvider);
+      var partial = false;
+      // 일부만 실패하면 빈 값 대신 보던 값을 두고 알린다.
+      Future<T> orKeep<T>(Future<T> Function() load, T previous) async {
+        try {
+          return await load();
+        } catch (_) {
+          partial = true;
+          return previous;
+        }
+      }
+
+      final consultsFuture = orKeep(
+        () => repo.listConsultations(id),
+        _consults,
+      );
+      final visitsFuture = orKeep(() => repo.listVisitReports(id), _visits);
       SupportCallLog log;
       try {
         log = await repo.getById(id);
       } catch (e) {
         if (_log == null) rethrow;
         log = _log!;
+        partial = true;
       }
-      List<SupportConsultation> consults = const [];
-      List<SupportVisitReport> visits = const [];
-      try {
-        consults = await repo.listConsultations(id);
-      } catch (_) {}
-      try {
-        visits = await repo.listVisitReports(id);
-      } catch (_) {}
-      var quotes = <SupportQuoteDocument>[];
-      try {
-        quotes = await ref
+      if (!mounted || gen != _loadGen) return;
+      final quotesFuture = orKeep(
+        () => ref
             .read(supportAsQuoteRepositoryProvider)
-            .listForReception(
-              callLogId: log.id,
-              address: log.address,
-            );
-      } catch (_) {}
-      var priorLogs = <SupportCallLog>[];
+            .listForReception(callLogId: log.id, address: log.address),
+        _quotes,
+      );
       final addr = (log.address ?? '').trim();
-      if (normalizeSupportAddress(addr).length >= 10) {
-        try {
-          final recent = await repo.list(limit: 250);
-          priorLogs = recent
-              .where(
-                (e) =>
-                    e.id != log.id &&
-                    supportAddressesMatch(addr, e.address),
-              )
-              .toList();
-        } catch (_) {}
-      }
-      String? teamLabel;
+      final priorFuture = normalizeSupportAddress(addr).length < 10
+          ? Future.value(const <SupportCallLog>[])
+          : orKeep<List<SupportCallLog>>(() async {
+              final recent = await repo.list(limit: 250);
+              return recent
+                  .where(
+                    (e) =>
+                        e.id != log.id &&
+                        supportAddressesMatch(addr, e.address),
+                  )
+                  .toList();
+            }, _priorLogs);
       final teamId = (log.visitTeamId ?? '').trim();
-      if (teamId.isNotEmpty) {
-        try {
-          final teams = await ref
-              .read(supportAsVisitTeamRepositoryProvider)
-              .list(activeOnly: false);
-          for (final t in teams) {
-            if (t.id == teamId) {
-              teamLabel = t.label;
-              break;
-            }
-          }
-        } catch (_) {}
+      final teamFuture = teamId.isEmpty
+          ? Future<String?>.value()
+          : orKeep<String?>(() async {
+              final teams = await ref
+                  .read(supportAsVisitTeamRepositoryProvider)
+                  .list(activeOnly: false);
+              for (final t in teams) {
+                if (t.id == teamId) return t.label;
+              }
+              return null;
+            }, _visitTeamLabel);
+      final consults = await consultsFuture;
+      final visits = await visitsFuture;
+      final quotes = await quotesFuture;
+      final priorLogs = await priorFuture;
+      final teamLabel = await teamFuture;
+      if (!mounted || gen != _loadGen) return;
+      if (partial) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('일부 내용을 불러오지 못했습니다.'),
+            action: SnackBarAction(
+              label: '다시 시도',
+              onPressed: () {
+                if (mounted) unawaited(_load());
+              },
+            ),
+          ),
+        );
       }
-      if (!mounted) return;
       setState(() {
         _log = log;
         _consults = consults;
@@ -924,7 +959,7 @@ class _CustomerSupportReceptionDetailScreenState
         _consultPageCtrl.jumpToPage(consults.length - 1);
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen) return;
       setState(() {
         _loadError = e;
         _loading = false;
@@ -1598,10 +1633,14 @@ class _CustomerSupportReceptionDetailScreenState
                               host,
                               doc: q,
                             );
-                            if (!mounted) return;
+                            // 시트는 이미 닫혔으므로 host(상세 화면)로 이어 간다.
+                            if (!host.mounted) return;
+                            if (action != SupportQuoteViewAction.close) {
+                              _changed = true;
+                            }
                             if (action == SupportQuoteViewAction.edit) {
                               final edited = await pushSupportQuoteEditor(
-                                context,
+                                host,
                                 existing: q,
                                 callLogId: _log?.id,
                                 site: _siteFromLog(),
@@ -1928,6 +1967,9 @@ class _CustomerSupportReceptionDetailScreenState
           titleSpacing: 8,
           backgroundColor: urgency,
           foregroundColor: Colors.white,
+          titleTextStyle: Theme.of(
+            context,
+          ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
           iconTheme: const IconThemeData(color: Colors.white),
           actions: [
             if (_busy || _loading)

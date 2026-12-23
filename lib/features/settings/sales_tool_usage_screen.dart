@@ -106,16 +106,17 @@ class _SalesToolUsageScreenState extends ConsumerState<SalesToolUsageScreen> {
   }
 
   Future<void> _load() async {
+    final id = _spanId;
     setState(() => _data = const AsyncLoading());
     try {
       final span = _UsageSpan.resolve(_spanId);
       final bundle = await ref
           .read(usageRepositoryProvider)
           .fetchSalesToolUsage(startYmd: span.startYmd, endYmd: span.endYmd);
-      if (!mounted) return;
+      if (!mounted || id != _spanId) return;
       setState(() => _data = AsyncData(bundle));
     } catch (e, st) {
-      if (!mounted) return;
+      if (!mounted || id != _spanId) return;
       setState(() => _data = AsyncError(e, st));
     }
   }

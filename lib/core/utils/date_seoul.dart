@@ -306,8 +306,8 @@ String elapsedLabelSinceReceptionSeoul(
   if (diff.inDays < 1) {
     final hours = diff.inHours;
     final mins = diff.inMinutes % 60;
-    if (mins == 0) return '${hours}시간 경과';
-    return '${hours}시간 ${mins}분 경과';
+    if (mins == 0) return '$hours시간 경과';
+    return '$hours시간 $mins분 경과';
   }
   return '${diff.inDays}일 경과';
 }
@@ -579,7 +579,7 @@ String firstDayOfMonthYmd(String ymd) {
   final y = int.tryParse(parts[0]);
   final m = int.tryParse(parts[1]);
   if (y == null || m == null) return ymd;
-  return '${y}-${m.toString().padLeft(2, '0')}-01';
+  return '$y-${m.toString().padLeft(2, '0')}-01';
 }
 
 /// [ymd]가 속한 해의 **1월 1일·12월 31일**(포함, `yyyy-MM-dd`).
@@ -615,7 +615,7 @@ String addCalendarMonthsFirstOfMonth(String ymd, int delta) {
     m += 12;
     y--;
   }
-  return '${y}-${m.toString().padLeft(2, '0')}-01';
+  return '$y-${m.toString().padLeft(2, '0')}-01';
 }
 
 /// `yyyy-MM-dd` 문자열 비교. 유효하지 않으면 문자열 사전순 비교로 폴백.

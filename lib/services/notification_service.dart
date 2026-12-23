@@ -2674,8 +2674,8 @@ class NotificationService {
         'type': 'issuance_completed',
         'issuance_domain': domain.name,
         'show_completed': true,
-        if (masterId != null) 'master_id': masterId,
-        if (issueId != null) 'issue_id': issueId,
+        'master_id': ?masterId,
+        'issue_id': ?issueId,
       },
     );
   }
@@ -2694,8 +2694,8 @@ class NotificationService {
         'type': 'issuance_request',
         'issuance_domain': domain.name,
         'show_completed': false,
-        if (masterId != null) 'master_id': masterId,
-        if (issueId != null) 'issue_id': issueId,
+        'master_id': ?masterId,
+        'issue_id': ?issueId,
       },
     );
   }
@@ -2739,9 +2739,9 @@ class NotificationService {
     final urgent = isUrgent ? '🚨 [긴급] ' : '';
     final isTax = domain == IssuanceDomain.taxInvoice;
     if (isPartialRequest) {
-      return '${urgent}${isTax ? '세금계산서' : '이행증권'} 부분 발급요청';
+      return '$urgent${isTax ? '세금계산서' : '이행증권'} 부분 발급요청';
     }
-    return '${urgent}${isTax ? '세금계산서' : '이행증권'} 발급요청';
+    return '$urgent${isTax ? '세금계산서' : '이행증권'} 발급요청';
   }
 
   static String _issuanceRequestBody({

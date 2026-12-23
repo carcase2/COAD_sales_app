@@ -598,6 +598,9 @@ class _GosuCalendarScreenState extends ConsumerState<GosuCalendarScreen> {
         title: const Text('자동문의고수 달력'),
         backgroundColor: accent,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         actions: [
           IconButton(
             tooltip: '새로고침',

@@ -84,6 +84,11 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
         _error = e;
         _loading = false;
       });
+      if (_board != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('새로 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.')),
+        );
+      }
     }
   }
 
@@ -592,9 +597,7 @@ class _RequestCard extends StatelessWidget {
                     child: FilledButton(
                       onPressed: busy ? null : (onAccept ?? onNext),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(72, 36),
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(72, 44),
                       ),
                       child: Text(
                         onAccept != null

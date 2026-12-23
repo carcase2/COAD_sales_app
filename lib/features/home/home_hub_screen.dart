@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart'
     show kHomeAiFabClearance;
+import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/ux_action_dock.dart';
@@ -270,7 +271,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
     final chevronStyle = IconButton.styleFrom(
       foregroundColor: scheme.onPrimary,
       disabledForegroundColor: scheme.onPrimary.withValues(alpha: 0.35),
-      minimumSize: const Size(26, 26),
+      minimumSize: const Size(36, 40),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -304,7 +305,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
           IconButton(
             onPressed: () => _shiftHubNav(-1),
             tooltip: '이전 기간',
-            icon: const Icon(Icons.chevron_left_rounded, size: 18),
+            icon: const Icon(Icons.chevron_left_rounded, size: 22),
             style: chevronStyle,
           ),
           Expanded(
@@ -327,7 +328,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
           IconButton(
             onPressed: _canShiftHubNavNewer() ? () => _shiftHubNav(1) : null,
             tooltip: '다음 기간',
-            icon: const Icon(Icons.chevron_right_rounded, size: 18),
+            icon: const Icon(Icons.chevron_right_rounded, size: 22),
             style: chevronStyle,
           ),
           _buildTodayJumpButton(scheme),
@@ -351,7 +352,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
         borderRadius: BorderRadius.circular(8),
         onTap: () => _selectHubNavStep(step),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 13),
           child: Text(
             label,
             style: TextStyle(
@@ -386,7 +387,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
           borderRadius: BorderRadius.circular(8),
           onTap: enabled ? _resetHubFlowAnchorToCurrent : null,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: borderColor, width: enabled ? 1.5 : 1),
@@ -657,8 +658,8 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
     if (minutes < 60) return '${minutes.round()}분';
     final h = (minutes ~/ 60);
     final m = (minutes % 60).round();
-    if (m == 0) return '${h}시간';
-    return '${h}시간${m}분';
+    if (m == 0) return '$h시간';
+    return '$h시간$m분';
   }
 
   String _callAssigneeOf(dynamic row) {
@@ -716,7 +717,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
   String _hubPeriodScopeLabel(HubPeriod scope, {bool follow = false}) {
     final weekR = seoulWeekRangeContaining(_hubFlowAnchorYmd);
     return switch (scope) {
-      HubPeriod.day => '${_hubFlowAnchorYmd} 기준',
+      HubPeriod.day => '$_hubFlowAnchorYmd 기준',
       HubPeriod.week => '${formatWeekRangeFlowLabel(weekR.$1, weekR.$2)} 주간 기준',
       HubPeriod.month =>
         follow
@@ -796,7 +797,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: assignees.length,
-                    separatorBuilder: (_, __) => Divider(
+                    separatorBuilder: (_, _) => Divider(
                       height: 1,
                       color: scheme.outlineVariant.withValues(alpha: 0.4),
                     ),
@@ -960,7 +961,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
           await _withFreshDataLoading(() async {
             ref.invalidate(hubOverdueFollowCallsProvider);
             return ref.read(hubOverdueFollowCallsProvider.future);
-          }) ??
+          }, message: '지연 팔로우 확인 중…') ??
           const [];
     } catch (_) {
       if (!mounted) return;
@@ -1230,7 +1231,10 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
     }
   }
 
-  Future<T?> _withFreshDataLoading<T>(Future<T> Function() load) async {
+  Future<T?> _withFreshDataLoading<T>(
+    Future<T> Function() load, {
+    String message = '미통화 최신 확인 중…',
+  }) async {
     if (!mounted) return null;
     final navigator = Navigator.of(context, rootNavigator: true);
     unawaited(
@@ -1252,7 +1256,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                     const CircularProgressIndicator(),
                     const SizedBox(height: 14),
                     Text(
-                      '미통화 최신 확인 중…',
+                      message,
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: scheme.onSurface,
@@ -1386,8 +1390,10 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
   }) async {
     if (!mounted) return;
     final navigator = Navigator.of(context, rootNavigator: true);
+    // 사용자가 먼저 닫았으면 타이머가 다른 화면을 닫지 않게 한다.
+    var closed = false;
     Future.delayed(duration, () {
-      if (navigator.canPop()) {
+      if (!closed && navigator.canPop()) {
         navigator.pop();
       }
     });
@@ -1409,6 +1415,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
         );
       },
     );
+    closed = true;
   }
 
   Widget _buildQualityPickerLeading({
@@ -1538,7 +1545,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                 const SizedBox(height: 6),
                 Text(
                   switch (scope) {
-                    HubPeriod.day => '${_hubFlowAnchorYmd} 기준',
+                    HubPeriod.day => '$_hubFlowAnchorYmd 기준',
                     HubPeriod.week =>
                       '${formatWeekRangeFlowLabel(weekRq.$1, weekRq.$2)} 주간 기준',
                     HubPeriod.month =>
@@ -1565,7 +1572,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: assignees.length,
-                    separatorBuilder: (_, __) => Divider(
+                    separatorBuilder: (_, _) => Divider(
                       height: 1,
                       color: scheme.outlineVariant.withValues(alpha: 0.4),
                     ),
@@ -2045,31 +2052,27 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                   section,
                   scheme,
                 ).accent;
+                // 보라 헤더 위에서는 흰 알약 + 섹션 색 글자로 — 어느 탭인지 한눈에 보이게.
                 final selectedBg = embedded
-                    ? accent.withValues(alpha: 0.22)
+                    ? scheme.surface
                     : accent.withValues(alpha: 0.14);
-                final selectedFg = embedded
-                    ? scheme.onPrimary
-                    : scheme.onSurface;
+                final selectedFg = embedded ? accent : scheme.onSurface;
                 return Expanded(
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () => _goToSection(section, fromPill: true),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
                       // 섹션별 고유 톤으로 선택 상태를 분리해 시인성을 높인다.
                       decoration: BoxDecoration(
                         color: _section == section
                             ? selectedBg
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(9),
-                        border: _section == section
-                            ? Border.all(
-                                color: accent.withValues(
-                                  alpha: embedded ? 0.55 : 0.45,
-                                ),
-                              )
+                        border: _section == section && !embedded
+                            ? Border.all(color: accent.withValues(alpha: 0.45))
                             : null,
                         boxShadow: _section == section
                             ? [
@@ -2872,7 +2875,7 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  minimumSize: const Size(0, 28),
+                  minimumSize: const Size(0, 40),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
@@ -3013,7 +3016,12 @@ class _HomeHubScreenState extends ConsumerState<HomeHubScreen> {
           ],
         );
       },
-      loading: () => const Center(child: LinearProgressIndicator(minHeight: 3)),
+      loading: () => Column(
+        children: [
+          _deptTabBar(scheme),
+          const Expanded(child: AppLoading(message: '숫자를 불러오는 중…')),
+        ],
+      ),
       error: (e, _) => LayoutBuilder(
         builder: (context, constraints) {
           return SingleChildScrollView(

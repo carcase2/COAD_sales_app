@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 class ImageEditorScreen extends StatefulWidget {
@@ -31,6 +30,9 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
         title: const Text('사진 편집 (주석)'),
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         actions: [
           IconButton(
             icon: const Icon(Icons.undo),

@@ -188,34 +188,40 @@ final supportDeskCountsProvider = FutureProvider<SupportDeskCounts>((
 ) async {
   final repo = ref.read(supportCallLogRepositoryProvider);
   final today = todayYmdSeoul();
-  final events = await repo.listDueScheduleEvents(todayYmd: today);
-  final due = SupportDueScheduleSummary.fromEvents(events, today);
-  final todayPending = await repo.list(
-    pendingOnly: true,
-    fromYmd: today,
-    toYmdInclusive: today,
-    limit: 400,
+  final first = await Future.wait<Object>([
+    repo.listDueScheduleEvents(todayYmd: today),
+    repo.list(
+      pendingOnly: true,
+      fromYmd: today,
+      toYmdInclusive: today,
+      limit: 400,
+    ),
+    repo.list(statusId: kSupportStatusInProgress, limit: 400),
+    repo.list(
+      visitOnly: true,
+      fromYmd: today,
+      toYmdInclusive: today,
+      statusId: kSupportStatusCompleted,
+      limit: 400,
+    ),
+  ]);
+  final due = SupportDueScheduleSummary.fromEvents(
+    first[0] as List<SupportScheduleEvent>,
+    today,
   );
-  final progress = await repo.list(
-    statusId: kSupportStatusInProgress,
-    limit: 400,
-  );
-  final feedbackWait = await repo.filterLogsByLastConsultOutcome(
-    progress,
-    SupportConsultOutcome.feedbackWait,
-  );
-  final quoteWait = await repo.filterLogsByLastConsultOutcome(
-    progress,
-    SupportConsultOutcome.quoteSend,
-  );
-  final verbalWaitRaw = await repo.filterLogsByLastConsultOutcome(
-    progress,
-    SupportConsultOutcome.verbalQuote,
-  );
-  var quoteSentWait = 0;
-  var verbalWait = verbalWaitRaw;
+  final todayPending = first[1] as List<SupportCallLog>;
+  final progress = first[2] as List<SupportCallLog>;
+  final todayVisitCompleted = first[3] as List<SupportCallLog>;
+
+  // 마지막 상담 결과는 한 번만 읽어 세 가지 대기 건수에 함께 쓴다.
+  final snapsRaw = await repo.lastConsultSnapshots(progress.map((e) => e.id));
+  List<SupportCallLog> withOutcome(SupportConsultOutcome outcome) =>
+      progress.where((e) => snapsRaw[e.id]?.outcome == outcome).toList();
+  final feedbackWait = withOutcome(SupportConsultOutcome.feedbackWait);
+  final quoteWait = withOutcome(SupportConsultOutcome.quoteSend);
+  final verbalWaitRaw = withOutcome(SupportConsultOutcome.verbalQuote);
+  var snaps = snapsRaw;
   try {
-    final snapsRaw = await repo.lastConsultSnapshots(progress.map((e) => e.id));
     final sentByLog = await ref
         .read(supportAsQuoteRepositoryProvider)
         .sentYmdForCallLogs(
@@ -227,50 +233,44 @@ final supportDeskCountsProvider = FutureProvider<SupportDeskCounts>((
             ),
           ),
         );
-    final snaps = enrichConsultSnapshotsWithQuoteSent(snapsRaw, sentByLog);
-    quoteSentWait = snaps.values
-        .where(
-          (s) =>
-              s.outcome == SupportConsultOutcome.quoteSend &&
-              (s.sentYmd ?? '').trim().isNotEmpty,
-        )
-        .length;
-    verbalWait = verbalWaitRaw
-        .where((e) => snaps[e.id]?.outcome == SupportConsultOutcome.verbalQuote)
-        .toList();
-  } catch (_) {
-    try {
-      final snaps = await repo.lastConsultSnapshots(quoteWait.map((e) => e.id));
-      for (final s in snaps.values) {
-        if ((s.sentYmd ?? '').trim().isNotEmpty) quoteSentWait += 1;
-      }
-    } catch (_) {}
-  }
-  final todayVisitCompleted = await repo.list(
-    visitOnly: true,
-    fromYmd: today,
-    toYmdInclusive: today,
-    statusId: kSupportStatusCompleted,
-    limit: 400,
-  );
-  var all = 0;
-  var pending = progress.length;
-  var incomplete = progress.length;
-  try {
-    all = await repo.countAll();
+    snaps = enrichConsultSnapshotsWithQuoteSent(snapsRaw, sentByLog);
   } catch (_) {}
-  try {
-    pending = await repo.countPending();
-  } catch (_) {
-    final rows = await repo.list(pendingOnly: true, limit: 400);
-    pending = rows.length;
+  final quoteSentWait = snaps.values
+      .where(
+        (s) =>
+            s.outcome == SupportConsultOutcome.quoteSend &&
+            (s.sentYmd ?? '').trim().isNotEmpty,
+      )
+      .length;
+  final verbalWait = verbalWaitRaw
+      .where((e) => snaps[e.id]?.outcome == SupportConsultOutcome.verbalQuote)
+      .toList();
+
+  Future<int> countOr(
+    Future<int> Function() count,
+    Future<int> Function() fallback,
+  ) async {
+    try {
+      return await count();
+    } catch (_) {
+      return fallback();
+    }
   }
-  try {
-    incomplete = await repo.countIncomplete();
-  } catch (_) {
-    final rows = await repo.list(incompleteOnly: true, limit: 400);
-    incomplete = rows.length;
-  }
+
+  final counted = await Future.wait([
+    countOr(repo.countAll, () async => 0),
+    countOr(
+      repo.countPending,
+      () async => (await repo.list(pendingOnly: true, limit: 400)).length,
+    ),
+    countOr(
+      repo.countIncomplete,
+      () async => (await repo.list(incompleteOnly: true, limit: 400)).length,
+    ),
+  ]);
+  final all = counted[0];
+  final pending = counted[1];
+  final incomplete = counted[2];
   return SupportDeskCounts(
     all: all,
     todayPending: todayPending.length,

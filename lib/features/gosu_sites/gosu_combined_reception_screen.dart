@@ -445,6 +445,9 @@ class _GosuCombinedReceptionScreenState
         title: Text(widget.title),
         backgroundColor: accent,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         actions: [
           IconButton(
             tooltip: '검색',
@@ -580,7 +583,7 @@ class _GosuCombinedReceptionScreenState
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
             child: Text.rich(
               TextSpan(
                 children: [
@@ -611,7 +614,7 @@ class _GosuCombinedReceptionScreenState
   /// 왼쪽 이름표 + 옆으로 넘기는 한 줄.
   Widget _filterRow(ColorScheme scheme, String label, List<Widget> chips) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: Row(
         children: [
           SizedBox(

@@ -1288,7 +1288,7 @@ class _IssuanceRequestCreateScreenState
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (await _confirmDiscard() && mounted) {
+        if (await _confirmDiscard() && context.mounted) {
           Navigator.of(context).pop();
         }
       },
@@ -3000,6 +3000,9 @@ class _LocalImagePreviewScreenState extends State<_LocalImagePreviewScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
         title: const Text('이미지 미리보기'),
         actions: [
           Padding(

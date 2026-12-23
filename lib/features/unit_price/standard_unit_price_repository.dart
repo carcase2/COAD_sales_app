@@ -10,16 +10,15 @@ class StandardUnitPriceRepository {
   final SupabaseClient _client;
 
   Future<StandardUnitPriceCatalog> fetchCatalog() async {
-    final cats = await _client
-        .from('standard_unit_price_categories')
-        .select()
-        .order('sort_order')
-        .order('name');
-    final models = await _client
-        .from('standard_unit_price_models')
-        .select()
-        .order('sort_order')
-        .order('name');
+    final loaded = await Future.wait([
+      for (final table in const [
+        'standard_unit_price_categories',
+        'standard_unit_price_models',
+      ])
+        _client.from(table).select().order('sort_order').order('name'),
+    ]);
+    final cats = loaded[0];
+    final models = loaded[1];
     return StandardUnitPriceCatalog(
       categories: List<Map<String, dynamic>>.from(cats)
           .map(StandardUnitPriceCategory.fromJson)

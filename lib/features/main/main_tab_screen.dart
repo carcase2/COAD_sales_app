@@ -239,18 +239,27 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
     );
   }
 
+  DateTime? _lastResumeRefreshAt;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(NotificationService.onAppResumed());
-      unawaited(refreshSupportDueReminders(ref));
-      unawaited(refreshGosuSiteReminders(ref));
       final user = ref.read(authControllerProvider);
       if (user != null) {
         unawaited(NotificationService.updateTokenInSupabase(user.id));
         _trackAppOpen(user);
       }
       unawaited(refreshPendingSyncCount(ref, autoSync: true));
+      // 고객 전화 때마다 앱을 오가므로, 아래 조회는 2분에 한 번만 한다.
+      final now = DateTime.now();
+      final last = _lastResumeRefreshAt;
+      if (last != null && now.difference(last) < const Duration(minutes: 2)) {
+        return;
+      }
+      _lastResumeRefreshAt = now;
+      unawaited(refreshSupportDueReminders(ref));
+      unawaited(refreshGosuSiteReminders(ref));
       _refreshHomeWidget(minInterval: const Duration(minutes: 1));
       ref.invalidate(appUpdateStatusProvider);
       if (mounted) {
@@ -361,13 +370,13 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
       const initKey = 'issuance_request_watch_initialized_v1';
       const seenKey = 'issuance_request_seen_keys_v1';
 
-      final taxPending = await ref.read(
-        issuanceRequestRowsProvider(IssuanceDomain.taxInvoice).future,
-      );
-      final bondPending = await ref.read(
-        issuanceRequestRowsProvider(IssuanceDomain.performanceBond).future,
-      );
-      final allPending = [...taxPending, ...bondPending];
+      final pending = await Future.wait([
+        ref.read(issuanceRequestRowsProvider(IssuanceDomain.taxInvoice).future),
+        ref.read(
+          issuanceRequestRowsProvider(IssuanceDomain.performanceBond).future,
+        ),
+      ]);
+      final allPending = [...pending[0], ...pending[1]];
 
       String rowKey(IssuanceRequestRow row) {
         final masterId = (row.master['id'] ?? '').toString();
@@ -412,7 +421,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
         final urgentPrefix = isUrgent ? '🚨 [긴급] ' : '';
         final partialLabel = isPartialFollowUp ? ' 부분' : '';
         final title =
-            '${urgentPrefix}${isTax ? '세금계산서' : '이행증권'}$partialLabel 발급요청';
+            '$urgentPrefix${isTax ? '세금계산서' : '이행증권'}$partialLabel 발급요청';
         final body = isPartialFollowUp && pct != null
             ? '$name · ${pct.round()}% 발급요청이 등록되었습니다.'
             : '$name 건의 발급요청이 등록되었습니다.';
@@ -445,7 +454,6 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
     if (_currentIndex != _homeTabIndex) {
       ref.read(homeHubFlowResetTickProvider.notifier).state++;
     }
-    ref.invalidate(appUpdateStatusProvider);
     setState(() {
       _navSelectedIndex = _navHomeIndex;
       _currentIndex = _homeTabIndex;
@@ -458,7 +466,6 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
     if (_navSelectedIndex == _navHomeIndex && _currentIndex == _homeTabIndex) {
       return;
     }
-    ref.invalidate(appUpdateStatusProvider);
     setState(() {
       _navSelectedIndex = _navHomeIndex;
       _currentIndex = _homeTabIndex;
@@ -1667,7 +1674,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
                 ? '새 버전 v$latestVersion · 탭하여 업데이트'
                 : '새 버전 · 탭하여 업데이트',
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: bg,
                 borderRadius: BorderRadius.circular(AppTokens.radiusPill),

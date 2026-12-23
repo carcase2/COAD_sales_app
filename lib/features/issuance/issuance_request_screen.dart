@@ -68,16 +68,17 @@ class _IssuanceRequestScreenState extends ConsumerState<IssuanceRequestScreen> {
 
   Future<void> _reloadIssuanceData() async {
     ref.invalidate(contractOpenCountProvider);
-    if (_contract) await _contractKey.currentState?.reload();
     invalidateIssuanceCore(ref);
     ref.invalidate(overduePendingRowsProvider);
-    await refreshIssuanceHubSummary(ref);
-    if (_hubDetailReady) {
-      await Future.wait([
-        ref.read(issuanceAllRowsProvider(_domain).future),
+    final contract = _contract ? _contractKey.currentState : null;
+    await Future.wait<void>([
+      if (contract != null) contract.reload(),
+      refreshIssuanceHubSummary(ref),
+      if (_hubDetailReady) ref.read(issuanceAllRowsProvider(_domain).future),
+      // 취소 목록은 「다른 목록」을 펼쳤을 때만 보인다.
+      if (_hubDetailReady && _moreListsExpanded)
         ref.read(issuanceCancelledRowsProvider(_domain).future),
-      ]);
-    }
+    ]);
   }
 
   Future<void> _refreshIssuanceData({bool showCompletionSnackBar = false}) {
@@ -813,8 +814,10 @@ class _IssuanceRequestScreenState extends ConsumerState<IssuanceRequestScreen> {
             color: selected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 label,
@@ -844,6 +847,7 @@ class _IssuanceRequestScreenState extends ConsumerState<IssuanceRequestScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -1149,7 +1153,10 @@ class _CombinedIssuancePendingPageState
     final taxMineCount = _countOwnRows(taxRows, user);
     final bondMineCount = _countOwnRows(bondRows, user);
 
-    final loading = taxAsync.isLoading || bondAsync.isLoading;
+    // 새로고침 중에는 보던 목록을 그대로 둔다.
+    final loading =
+        (taxAsync.isLoading && !taxAsync.hasValue) ||
+        (bondAsync.isLoading && !bondAsync.hasValue);
     final hasError = taxAsync.hasError || bondAsync.hasError;
 
     return Scaffold(
@@ -1423,7 +1430,10 @@ class _CombinedTodayIssuedPageState
         .where(_isTodayIssued)
         .where((r) => issuanceRowMatchesQuery(r, _query))
         .toList(growable: false);
-    final loading = taxAsync.isLoading || bondAsync.isLoading;
+    // 새로고침 중에는 보던 목록을 그대로 둔다.
+    final loading =
+        (taxAsync.isLoading && !taxAsync.hasValue) ||
+        (bondAsync.isLoading && !bondAsync.hasValue);
     final hasError = taxAsync.hasError || bondAsync.hasError;
 
     final taxMineCount = _countOwnRows(taxRows, user);

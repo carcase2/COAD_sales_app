@@ -276,7 +276,7 @@ SlotAssignmentResult assignSingleTeamSlots({
     final days = inclusiveDayCount(startYmd, endYmd);
     final dayLabel = days > 1 ? '$days일 ' : '';
     return SlotAssignmentResult.failure(
-      '${dayLabel}기간 전체에 같은 칸으로 연속 배치할 수 없습니다.',
+      '$dayLabel기간 전체에 같은 칸으로 연속 배치할 수 없습니다.',
     );
   }
 

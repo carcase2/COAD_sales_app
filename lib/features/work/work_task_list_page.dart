@@ -97,7 +97,8 @@ class _WorkTaskListPageState extends State<WorkTaskListPage> {
     final scheme = Theme.of(context).colorScheme;
     final rows = _rows(board, _view);
     final counts = {
-      for (final view in WorkListView.values) view: _rows(board, view).length,
+      for (final view in WorkListView.values)
+        view: view == _view ? rows.length : _rows(board, view).length,
     };
     final people = visibleWorkAssignees(board.assignees);
     final colors = widget.colors();

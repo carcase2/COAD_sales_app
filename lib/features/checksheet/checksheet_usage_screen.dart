@@ -76,6 +76,7 @@ class _ChecksheetUsageScreenState extends ConsumerState<ChecksheetUsageScreen> {
   }
 
   Future<void> _load() async {
+    final id = _periodId;
     setState(() => _rows = const AsyncLoading());
     try {
       final period = UsagePeriod.resolve(_periodId);
@@ -111,10 +112,10 @@ class _ChecksheetUsageScreenState extends ConsumerState<ChecksheetUsageScreen> {
         if (byQuality != 0) return byQuality;
         return a.userName.compareTo(b.userName);
       });
-      if (!mounted) return;
+      if (!mounted || id != _periodId) return;
       setState(() => _rows = AsyncData(rows));
     } catch (e, st) {
-      if (!mounted) return;
+      if (!mounted || id != _periodId) return;
       setState(() => _rows = AsyncError(e, st));
     }
   }
