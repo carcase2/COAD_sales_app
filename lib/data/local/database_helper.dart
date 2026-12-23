@@ -287,6 +287,17 @@ class DatabaseHelper {
     }).toList();
   }
 
+  /// 이력은 서버에 들어갔고 접수 상태 업데이트만 남은 건.
+  Future<void> markPendingConsultationHistorySent(int id) async {
+    final db = await instance.database;
+    await db.update(
+      'pending_consultations',
+      {'include_history': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> deletePendingConsultation(int id) async {
     final db = await instance.database;
     await db.delete('pending_consultations', where: 'id = ?', whereArgs: [id]);

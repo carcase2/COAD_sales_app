@@ -662,8 +662,11 @@ class SalesCallsRepository {
         );
       }
       if (uncalledOnly == true) {
-        // 미통화: 단순문의 제외하고 단계가 초기인 건
-        queryBuilder = queryBuilder.neq('status_id', 4);
+        // 미통화: 단순문의 제외하고 단계가 초기인 건.
+        // 단계도 서버에서 거른다 — 최근 50건이 모두 처리됐어도 예전 미통화가 첫 페이지에 나온다.
+        queryBuilder = queryBuilder
+            .neq('status_id', 4)
+            .or('call_stage.is.null,call_stage.eq.0');
       }
       PostgrestTransformBuilder<List<Map<String, dynamic>>> transformBuilder =
           queryBuilder.order(
@@ -747,9 +750,10 @@ class SalesCallsRepository {
   }
 
   Future<SalesCall> createCall(Map<String, dynamic> body) async {
+    final Map<String, dynamic> res;
     try {
       // 저장하면서 상세 항목까지 한 번에 받는다 — 저장 뒤 다시 조회하지 않는다.
-      final res = await _client
+      res = await _client
           .from('sales_calls')
           .insert(body)
           .select('''
@@ -757,10 +761,6 @@ class SalesCallsRepository {
         call_history($_callHistorySelect)
       ''')
           .single();
-      await _db.saveSalesCalls([res]);
-      final overrides = await _prepareListFetchContext();
-      final call = SalesCall.fromJson(res);
-      return applyCallDisplayOverrides([call], overrides, DateTime.now()).first;
     } catch (e) {
       if (e is SocketException ||
           e.toString().contains('SocketException') ||
@@ -770,6 +770,15 @@ class SalesCallsRepository {
       }
       throw ApiException('등록에 실패했습니다: $e');
     }
+    // 여기부터는 이미 서버에 등록된 뒤 — 뒷작업이 실패해도 다시 등록되지 않게 성공으로 돌려준다.
+    final call = SalesCall.fromJson(res);
+    try {
+      await _db.saveSalesCalls([res]);
+      final overrides = await _prepareListFetchContext();
+      return applyCallDisplayOverrides([call], overrides, DateTime.now()).first;
+    } catch (_) {
+      return call;
+    }
   }
 
   Future<SalesCall> createSalesCall(SalesCallDraft draft) {
@@ -777,7 +786,16 @@ class SalesCallsRepository {
   }
 
   /// 오프라인 중 등록된 접수·상담을 서버로 동기화.
-  Future<int> syncPendingCalls() async {
+  /// 여러 화면이 동시에 불러도 한 번만 보낸다 (같은 접수가 두 번 등록되지 않게).
+  Future<int> syncPendingCalls() {
+    return _pendingSyncInFlight ??= _syncPendingCallsOnce().whenComplete(() {
+      _pendingSyncInFlight = null;
+    });
+  }
+
+  Future<int>? _pendingSyncInFlight;
+
+  Future<int> _syncPendingCallsOnce() async {
     final pendings = await _db.getPendingCalls();
 
     int successCount = 0;
@@ -903,6 +921,8 @@ class SalesCallsRepository {
       try {
         if (includeHistory) {
           await addCallHistory(callId, historyData);
+          // 다음 단계가 실패해 다시 보낼 때 이력이 또 쌓이지 않게 표시해 둔다.
+          await _db.markPendingConsultationHistorySent(id);
         }
         await _client.from('sales_calls').update(body).eq('id', callId);
         await _db.deletePendingConsultation(id);
@@ -1033,7 +1053,13 @@ class SalesCallsRepository {
     if (trimmed.isEmpty) return [];
 
     try {
-      final q = '%$trimmed%';
+      // 「(주)대한」처럼 괄호·쉼표가 든 검색어도 되도록 값을 따옴표로 감싼다.
+      String like(String value) {
+        final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+        return '"%$escaped%"';
+      }
+
+      final q = like(trimmed);
       final orParts = <String>[
         'customer_name.ilike.$q',
         'inquiry_content.ilike.$q',
@@ -1041,7 +1067,7 @@ class SalesCallsRepository {
         'region_name.ilike.$q',
       ];
       for (final phonePattern in phoneSearchPatterns(trimmed)) {
-        orParts.add('customer_phone.ilike.%$phonePattern%');
+        orParts.add('customer_phone.ilike.${like(phonePattern)}');
       }
 
       final res = await _client

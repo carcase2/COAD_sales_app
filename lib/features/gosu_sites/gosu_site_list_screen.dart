@@ -74,6 +74,9 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
     }
     final repo = ref.read(gosuSitesRepositoryProvider);
     try {
+      final lastSyncFuture = repo.fetchLastSyncAt();
+      // 아래 목록 조회가 먼저 실패해도 처리되지 않은 오류로 남지 않게.
+      lastSyncFuture.ignore();
       final results = await Future.wait([
         repo.fetchReceivedOn(todayYmdSeoul()),
         repo.fetchReceiving(),
@@ -83,7 +86,7 @@ class _GosuSiteListScreenState extends ConsumerState<GosuSiteListScreen>
       final withReason = await repo.fetchCancelReasonIds(
         results[2].map((s) => s.gosuId),
       );
-      final lastSync = await repo.fetchLastSyncAt();
+      final lastSync = await lastSyncFuture;
       // 진행 = ②방문 확정(고수는 아직 접수중) + 고수 접수완료 이후 (①·⑪·취소 제외).
       // ⑤입찰진행중·⑥견적 도착·입찰실패는 「입찰」 탭으로 따로 모은다.
       final now = DateTime.now();

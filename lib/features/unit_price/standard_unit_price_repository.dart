@@ -37,15 +37,21 @@ class StandardUnitPriceRepository {
   }
 
   Future<List<StandardUnitPriceRow>> fetchAllPrices() async {
-    final res = await _client
-        .from('standard_unit_prices')
-        .select()
-        .order('model_id')
-        .order('height_mm')
-        .order('width_mm');
-    return List<Map<String, dynamic>>.from(res)
-        .map(StandardUnitPriceRow.fromJson)
-        .toList();
+    // 서버가 한 번에 1,000행만 주므로 끝까지 나눠 받는다.
+    const pageSize = 1000;
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      final page = await _client
+          .from('standard_unit_prices')
+          .select()
+          .order('model_id')
+          .order('height_mm')
+          .order('width_mm')
+          .range(rows.length, rows.length + pageSize - 1);
+      rows.addAll(page);
+      if (page.length < pageSize) break;
+    }
+    return rows.map(StandardUnitPriceRow.fromJson).toList();
   }
 
   Future<List<StandardUnitPriceRow>> fetchPrices(String modelId) async {

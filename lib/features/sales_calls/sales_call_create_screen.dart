@@ -195,7 +195,17 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
     super.dispose();
   }
 
+  /// 등록이 끝난 뒤 화면이 바뀌는 사이에 한 번 더 눌려 중복 등록되지 않게.
+  bool _registered = false;
+
   Future<void> _submit(MasterDataBundle master) async {
+    if (_submitting || _registered) return;
+    if (_uploadBusy || _aiBusy) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('사진 전송이 끝난 뒤 등록해 주세요.')),
+      );
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) {
       ScaffoldMessenger.of(
         context,
@@ -292,43 +302,23 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
       } catch (e) {
         debugPrint('[local-registered-alert] failed: $e');
       }
-      // 백엔드 트리거가 누락된 환경에서도 새 통화 푸시가 가도록 Edge Function을 직접 호출
-      try {
-        final res = await Supabase.instance.client.functions.invoke(
-          'notify-new-call',
-          body: {
-            'type': 'INSERT',
-            'record': {
-              'id': created.id,
-              'customer_name': created.customerName,
-              'customer_phone': created.customerPhone,
-              'inquiry_content': created.inquiryContent,
-              'product_category_id': created.productCategoryId,
-              'region_sido': created.regionSido,
-              'region_name': created.regionName,
-              'assigned_to': created.assignedTo,
-            },
-          },
-        );
-        debugPrint('[notify-new-call] status=${res.status} data=${res.data}');
-        if (res.status >= 400) {
-          debugPrint('[notify-new-call] push invoke returned error status');
-        }
-      } catch (e, st) {
-        debugPrint('[notify-new-call] invoke failed: $e');
-        debugPrint('$st');
-        // 푸시 실패가 접수 저장 흐름을 막지 않도록 무시
-      }
+      _registered = true;
+      // 접수는 이미 저장됨 — 푸시 응답은 기다리지 않는다.
+      unawaited(_notifyNewCall(created));
 
       if (!mounted) return;
       ref
           .read(salesCallsRepositoryProvider)
           .invalidateTempManagerCache(forceRevertOnNextFetch: true);
       invalidateHomeSalesCaches(ref.invalidate);
-      await Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              SalesCallDetailScreen(id: created.id, initial: created),
+      // 상세가 닫힐 때까지 기다리지 않는다 — 완료 안내가 바로 보이게.
+      unawaited(
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                SalesCallDetailScreen(id: created.id, initial: created),
+          ),
+          result: true,
         ),
       );
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -358,6 +348,36 @@ class _SalesCallCreateScreenState extends ConsumerState<SalesCallCreateScreen> {
       ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _notifyNewCall(SalesCall created) async {
+    // 백엔드 트리거가 누락된 환경에서도 새 통화 푸시가 가도록 Edge Function을 직접 호출
+    try {
+      final res = await Supabase.instance.client.functions.invoke(
+        'notify-new-call',
+        body: {
+          'type': 'INSERT',
+          'record': {
+            'id': created.id,
+            'customer_name': created.customerName,
+            'customer_phone': created.customerPhone,
+            'inquiry_content': created.inquiryContent,
+            'product_category_id': created.productCategoryId,
+            'region_sido': created.regionSido,
+            'region_name': created.regionName,
+            'assigned_to': created.assignedTo,
+          },
+        },
+      );
+      debugPrint('[notify-new-call] status=${res.status} data=${res.data}');
+      if (res.status >= 400) {
+        debugPrint('[notify-new-call] push invoke returned error status');
+      }
+    } catch (e, st) {
+      debugPrint('[notify-new-call] invoke failed: $e');
+      debugPrint('$st');
+      // 푸시 실패가 접수 저장 흐름을 막지 않도록 무시
     }
   }
 

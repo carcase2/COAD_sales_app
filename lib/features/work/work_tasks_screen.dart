@@ -47,6 +47,15 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
   String? _monthAnchor;
   final ValueNotifier<int> _detailTick = ValueNotifier(0);
 
+  /// 늦게 온 이전 조회가 방금 바꾼 상태를 덮지 않게 센다.
+  int _generation = 0;
+
+  /// 마지막 [_run] 의 실패 안내 (성공이면 null).
+  String? _runError;
+
+  /// 업무 묶음 창 안의 안내 — 창이 열려 있으면 화면 아래 안내가 가려진다.
+  var _sheetMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
   @override
   void initState() {
     super.initState();
@@ -74,7 +83,21 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     _detailTick.value++;
   }
 
+  /// 화면과, 맨 위에 열린 업무 묶음 창에 함께 안내한다.
+  void _showMessage(SnackBar Function() build) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(build());
+    final sheetContext = _sheetMessengerKey.currentContext;
+    if (sheetContext == null) return;
+    if (ModalRoute.of(sheetContext)?.isCurrent != true) return;
+    _sheetMessengerKey.currentState
+      ?..clearSnackBars()
+      ..showSnackBar(build());
+  }
+
   Future<void> _load() async {
+    final generation = ++_generation;
     final user = ref.read(authControllerProvider);
     if (!canAccessWorkTasks(user)) {
       setState(() {
@@ -92,7 +115,7 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
       final board = await WorkTaskRepository(
         Supabase.instance.client,
       ).load(user!.id);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _board = board;
         _loading = false;
@@ -100,7 +123,7 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
       _touchDetail();
       _openPending();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -137,27 +160,27 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     String? doneMessage,
   }) async {
     if (_busy) return;
+    _runError = null;
     setState(() => _busy = true);
     _touchDetail();
     try {
       final board = await future;
       if (!mounted) return;
+      _generation++;
       setState(() => _board = board);
       _touchDetail();
+      _openPending();
       final undo = board.undo;
       if (undoLabel != null && undo != null && undo.isValid) {
         _showUndo(undoLabel, undo);
       } else if (doneMessage != null) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text(doneMessage)));
+        _showMessage(() => SnackBar(content: Text(doneMessage)));
       }
     } catch (e) {
       if (!mounted) return;
       final message = e is ApiException ? e.message : '처리하지 못했습니다.';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      _runError = message;
+      _showMessage(() => SnackBar(content: Text(message)));
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -166,7 +189,13 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     }
   }
 
-  Future<void> _add({String? dueDate, String? assigneeEmail}) async {
+  /// [retry] 는 보내지 못한 입력 — 채운 채로 다시 연다.
+  Future<void> _add({
+    String? dueDate,
+    String? assigneeEmail,
+    _NewWorkDraft? retry,
+    String? retryError,
+  }) async {
     final board = _board;
     final user = ref.read(authControllerProvider);
     if (board == null || user == null || _busy) return;
@@ -179,9 +208,12 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
         priorities: board.priorities,
         today: board.today,
         myName: board.myName ?? '',
-        initialEmails: [?(assigneeEmail ?? board.myEmail)],
-        initialDue: dueDate ?? board.today,
-        initialPriorityId: _priorityIdFor(board),
+        initialEmails:
+            retry?.assigneeEmails ?? [?(assigneeEmail ?? board.myEmail)],
+        initialDue: retry == null ? dueDate ?? board.today : retry.dueDate,
+        initialPriorityId: retry?.priorityId ?? _priorityIdFor(board),
+        draft: retry,
+        initialError: retryError,
       ),
     );
     if (draft == null || !mounted) return;
@@ -197,6 +229,10 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
       ),
       doneMessage: '「${draft.title}」 추가했습니다.',
     );
+    final error = _runError;
+    if (error != null && mounted) {
+      await _add(retry: draft, retryError: error);
+    }
   }
 
   String? _priorityIdFor(WorkTaskBoard board) {
@@ -515,6 +551,9 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
     required String emptyLabel,
     required List<WorkTask> Function(WorkTaskBoard board) tasks,
   }) {
+    // 창이 겹쳐 열려도 키가 부딪치지 않게 창마다 새로 만든다.
+    final messengerKey = _sheetMessengerKey =
+        GlobalKey<ScaffoldMessengerState>();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -529,69 +568,77 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
               ..sort(compareWorkTasksInGroup);
             return SizedBox(
               height: height,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppTokens.spaceLg,
-                    ),
-                    child: Text(
-                      rows.isEmpty ? title : '$title · ${rows.length}건',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppTokens.spaceSm),
-                  Expanded(
-                    child: rows.isEmpty
-                        ? Center(child: Text(emptyLabel))
-                        : ListView(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppTokens.spaceLg,
-                              0,
-                              AppTokens.spaceLg,
-                              AppTokens.spaceSm,
-                            ),
-                            children: [
-                              for (final task in rows) ...[
-                                _taskCard(task),
-                                const SizedBox(height: 8),
-                              ],
-                            ],
-                          ),
-                  ),
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppTokens.spaceLg,
-                        AppTokens.spaceSm,
-                        AppTokens.spaceLg,
-                        AppTokens.spaceMd,
-                      ),
-                      child: FilledButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () => _add(
-                                dueDate: addDue,
-                                assigneeEmail: board == null
-                                    ? null
-                                    : _selectedEmail(board),
-                              ),
-                        icon: const Icon(Icons.add_rounded),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(
-                            AppTokens.minTouchTarget,
+              // 창 안에도 안내·실행 취소가 보이게 한다.
+              child: ScaffoldMessenger(
+                key: messengerKey,
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  resizeToAvoidBottomInset: false,
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.spaceLg,
+                        ),
+                        child: Text(
+                          rows.isEmpty ? title : '$title · ${rows.length}건',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
                           ),
                         ),
-                        label: Text(addLabel),
                       ),
-                    ),
+                      const SizedBox(height: AppTokens.spaceSm),
+                      Expanded(
+                        child: rows.isEmpty
+                            ? Center(child: Text(emptyLabel))
+                            : ListView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppTokens.spaceLg,
+                                  0,
+                                  AppTokens.spaceLg,
+                                  AppTokens.spaceSm,
+                                ),
+                                children: [
+                                  for (final task in rows) ...[
+                                    _taskCard(task),
+                                    const SizedBox(height: 8),
+                                  ],
+                                ],
+                              ),
+                      ),
+                      SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppTokens.spaceLg,
+                            AppTokens.spaceSm,
+                            AppTokens.spaceLg,
+                            AppTokens.spaceMd,
+                          ),
+                          child: FilledButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => _add(
+                                    dueDate: addDue,
+                                    assigneeEmail: board == null
+                                        ? null
+                                        : _selectedEmail(board),
+                                  ),
+                            icon: const Icon(Icons.add_rounded),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(
+                                AppTokens.minTouchTarget,
+                              ),
+                            ),
+                            label: Text(addLabel),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             );
           },
@@ -623,33 +670,38 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
 
   /// 연구소 웹과 같이 상태를 바꾼 뒤 몇 초간 「실행 취소」 — 잘못 누른 완료·보류를 되돌린다.
   void _showUndo(String label, WorkTaskUndo undo) {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
-          duration: const Duration(seconds: 6),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(
-            label: '실행 취소',
-            onPressed: () {
-              final user = ref.read(authControllerProvider);
-              if (user == null || !mounted) return;
-              _run(
-                WorkTaskRepository(
-                  Supabase.instance.client,
-                ).restore(userId: user.id, undo: undo),
-                doneMessage: '되돌렸습니다.',
-              );
-            },
-          ),
+    _showMessage(
+      () => SnackBar(
+        content: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+        duration: const Duration(seconds: 6),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: '실행 취소',
+          onPressed: () {
+            if (!mounted) return;
+            final user = ref.read(authControllerProvider);
+            if (user == null) return;
+            // 창과 화면 두 곳에 떠 있으니 한 번만 되돌리게 함께 지운다.
+            ScaffoldMessenger.of(context).clearSnackBars();
+            _sheetMessengerKey.currentState?.clearSnackBars();
+            _run(
+              WorkTaskRepository(
+                Supabase.instance.client,
+              ).restore(userId: user.id, undo: undo),
+              doneMessage: '되돌렸습니다.',
+            );
+          },
         ),
-      );
+      ),
+    );
   }
 
   /// 상세 「수정」 — 바뀐 칸만 보낸다.
-  Future<void> _edit(String id) async {
+  Future<void> _edit(
+    String id, {
+    _NewWorkDraft? retry,
+    String? retryError,
+  }) async {
     final task = _taskById(id);
     final board = _board;
     final user = ref.read(authControllerProvider);
@@ -664,9 +716,11 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
         priorities: board.priorities,
         today: board.today,
         myName: board.myName ?? '',
-        initialEmails: task.assigneeEmails,
-        initialDue: task.dueDate,
-        initialPriorityId: task.priorityId,
+        initialEmails: retry?.assigneeEmails ?? task.assigneeEmails,
+        initialDue: retry == null ? task.dueDate : retry.dueDate,
+        initialPriorityId: retry?.priorityId ?? task.priorityId,
+        draft: retry,
+        initialError: retryError,
       ),
     );
     if (draft == null || !mounted) return;
@@ -685,6 +739,10 @@ class _WorkTasksScreenState extends ConsumerState<WorkTasksScreen> {
       ),
       doneMessage: '수정했습니다.',
     );
+    final error = _runError;
+    if (error != null && mounted) {
+      await _edit(id, retry: draft, retryError: error);
+    }
   }
 
   WorkTaskBoard? _colorsBoard;
@@ -1686,6 +1744,8 @@ class _AddWorkSheet extends StatefulWidget {
     this.initialDue,
     this.initialPriorityId,
     this.existing,
+    this.draft,
+    this.initialError,
   });
 
   final List<WorkAssignee> assignees;
@@ -1703,21 +1763,29 @@ class _AddWorkSheet extends StatefulWidget {
   /// 있으면 「업무 수정」 — 제목·내용·요청인을 채워 열고 「저장」.
   final WorkTask? existing;
 
+  /// 보내지 못한 입력 — 채운 채로 다시 연다.
+  final _NewWorkDraft? draft;
+  final String? initialError;
+
   @override
   State<_AddWorkSheet> createState() => _AddWorkSheetState();
 }
 
 class _AddWorkSheetState extends State<_AddWorkSheet> {
   late final TextEditingController _title = TextEditingController(
-    text: widget.existing?.title ?? '',
+    text: widget.draft?.title ?? widget.existing?.title ?? '',
   );
   late final TextEditingController _detail = TextEditingController(
-    text: widget.existing?.detail ?? '',
+    text: widget.draft?.detail ?? widget.existing?.detail ?? '',
   );
   late final TextEditingController _requester = TextEditingController(
     text: _initialCustomRequester(),
   );
   bool get _editing => widget.existing != null;
+
+  /// 채워 둘 요청자 — 새로 쓰는 업무면 null.
+  String? get _prefilledRequester =>
+      widget.draft?.requester ?? widget.existing?.requester;
 
   /// 고른 요청자 이름. [_customRequester] 면 입력 칸 글자를 쓴다.
   late String _requesterName = _initialRequester();
@@ -1736,14 +1804,13 @@ class _AddWorkSheetState extends State<_AddWorkSheet> {
   }
 
   String _initialRequester() {
-    if (!_editing) return widget.myName.trim();
-    final current = widget.existing!.requester.trim();
+    final current = _prefilledRequester?.trim();
+    if (current == null) return widget.myName.trim();
     return _requesterChoices.contains(current) ? current : '';
   }
 
   String _initialCustomRequester() {
-    if (!_editing) return '';
-    final current = widget.existing!.requester.trim();
+    final current = _prefilledRequester?.trim() ?? '';
     if (current.isEmpty) return '';
     final me = widget.myName.trim();
     if (current == me) return '';
@@ -1757,7 +1824,7 @@ class _AddWorkSheetState extends State<_AddWorkSheet> {
   late final String? _ownHiddenEmail = _hiddenSelf();
   late String? _priorityId = _initialPriority();
   late String? _dueYmd = _initialDue();
-  String? _error;
+  late String? _error = widget.initialError;
 
   String? _hiddenSelf() {
     for (final raw in widget.initialEmails) {
@@ -1810,7 +1877,7 @@ class _AddWorkSheetState extends State<_AddWorkSheet> {
     final due = (widget.initialDue ?? '').trim();
     if (due.length >= 10) return due.substring(0, 10);
     // 수정: 기한 없는 업무는 그대로 「없음」.
-    if (_editing) return null;
+    if (_editing || widget.draft != null) return null;
     final today = widget.today.trim();
     if (today.length >= 10) return today.substring(0, 10);
     return null;

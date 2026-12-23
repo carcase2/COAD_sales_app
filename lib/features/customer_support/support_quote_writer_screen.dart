@@ -40,6 +40,137 @@ Future<SupportQuoteDocument?> pushSupportQuoteEditor(
   );
 }
 
+/// 견적서를 서버에 저장한다. 실패하면 알리고 다시 시도할 수 있게 한다.
+/// 끝내 저장하지 못하면 null.
+Future<SupportQuoteDocument?> saveSupportQuote(
+  BuildContext context,
+  WidgetRef ref,
+  SupportQuoteDocument doc,
+) async {
+  final repo = ref.read(supportAsQuoteRepositoryProvider);
+  final user = ref.read(authControllerProvider);
+  while (true) {
+    try {
+      return await repo.upsert(doc, editorName: user?.name ?? user?.id);
+    } catch (e) {
+      if (!context.mounted) return null;
+      final retry = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('견적서를 저장하지 못했습니다'),
+          content: Text(koreanErrorMessage(e)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('닫기'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('다시 시도'),
+            ),
+          ],
+        ),
+      );
+      if (retry != true) return null;
+    }
+  }
+}
+
+/// 견적서를 발송완료로 저장하고, 연결된 접수의 상담도 맞춘다.
+Future<SupportQuoteDocument> markSupportQuoteSent(
+  WidgetRef ref,
+  SupportQuoteDocument doc, {
+  String? callLogId,
+  bool syncReception = true,
+}) async {
+  final quotes = ref.read(supportAsQuoteRepositoryProvider);
+  final logs = ref.read(supportCallLogRepositoryProvider);
+  final user = ref.read(authControllerProvider);
+  final editor = user?.name ?? user?.id;
+  final marked = supportQuoteMarkedSent(
+    doc,
+    day: todayYmdSeoul(),
+    callLogId: callLogId,
+  );
+  final changed =
+      !doc.isSent ||
+      (marked.callLogId ?? '').trim() != (doc.callLogId ?? '').trim();
+  final stored = changed
+      ? await quotes.upsert(marked, editorName: editor)
+      : doc;
+  final logId = (stored.callLogId ?? '').trim();
+  if (syncReception && logId.isNotEmpty) {
+    await logs.markLatestQuoteSentForCallLog(
+      logId,
+      sentYmd: stored.sentYmd,
+      createdBy: editor,
+    );
+  }
+  return stored;
+}
+
+/// 견적서를 미발송으로 되돌린다. 같은 접수에 보낸 견적이 더 없으면 상담도 되돌린다.
+Future<void> markSupportQuoteUnsent(
+  WidgetRef ref,
+  SupportQuoteDocument doc,
+) async {
+  final quotes = ref.read(supportAsQuoteRepositoryProvider);
+  final logs = ref.read(supportCallLogRepositoryProvider);
+  final user = ref.read(authControllerProvider);
+  await quotes.upsert(
+    doc.copyWith(clearSentYmd: true),
+    editorName: user?.name ?? user?.id,
+  );
+  final logId = (doc.callLogId ?? '').trim();
+  if (logId.isEmpty) return;
+  final stillSent = await quotes.sentYmdByCallLogIds([logId]);
+  if (stillSent.isEmpty) await logs.markLatestQuoteUnsentForCallLog(logId);
+}
+
+/// 견적서 보기 → 수정·발송·미발송까지 결과를 서버에 남긴다.
+Future<void> runSupportQuoteSendFlow(
+  BuildContext context,
+  WidgetRef ref, {
+  required SupportQuoteDocument doc,
+  String? callLogId,
+  SupportSiteSample? site,
+}) async {
+  final action = await showSupportQuoteExportSheet(context, doc: doc);
+  if (!context.mounted) return;
+  if (action == SupportQuoteViewAction.close) return;
+  if (action == SupportQuoteViewAction.edit) {
+    final edited = await pushSupportQuoteEditor(
+      context,
+      existing: doc,
+      callLogId: callLogId,
+      site: site,
+    );
+    if (edited == null || !context.mounted) return;
+    final saved = await saveSupportQuote(context, ref, edited);
+    if (saved == null || !context.mounted) return;
+    return runSupportQuoteSendFlow(
+      context,
+      ref,
+      doc: saved,
+      callLogId: callLogId,
+      site: site,
+    );
+  }
+  try {
+    if (action == SupportQuoteViewAction.sent) {
+      await markSupportQuoteSent(ref, doc, callLogId: callLogId);
+    } else {
+      await markSupportQuoteUnsent(ref, doc);
+    }
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+  }
+}
+
 /// 고객지원팀 전용 견적서. 영업 셔터 견적서 작성과 별개.
 class SupportQuoteWriterScreen extends ConsumerStatefulWidget {
   const SupportQuoteWriterScreen({
@@ -88,7 +219,14 @@ class _SupportQuoteWriterScreenState
     try {
       final remote = await ref.read(supportAsQuoteRepositoryProvider).list();
       if (!mounted) return;
-      await _persist(remote, remoteOnly: true);
+      await _persist(
+        mergeUnsyncedSupportQuotes(
+          remote: remote,
+          local: _items,
+          unsyncedIds: _store.loadUnsyncedIds(),
+        ),
+        remoteOnly: true,
+      );
     } catch (_) {}
   }
 
@@ -127,19 +265,11 @@ class _SupportQuoteWriterScreenState
       ),
     );
     if (saved == null || !mounted) return;
-    SupportQuoteDocument stored = saved;
-    try {
-      final user = ref.read(authControllerProvider);
-      stored = await ref
-          .read(supportAsQuoteRepositoryProvider)
-          .upsert(saved, editorName: user?.name ?? user?.id);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
-      }
-    }
+    final synced = await saveSupportQuote(context, ref, saved);
+    // 저장하지 못한 견적서는 목록을 다시 불러와도 사라지지 않게 표시해 둔다.
+    await _store.setUnsynced(saved.id, synced == null);
+    if (!mounted) return;
+    final stored = synced ?? saved;
     final next = [..._items];
     final i = next.indexWhere((e) => e.id == stored.id);
     if (i >= 0) {
@@ -159,32 +289,21 @@ class _SupportQuoteWriterScreenState
       await _edit(existing: doc);
       return;
     }
-    if (action != SupportQuoteViewAction.sent) return;
-    final day = todayYmdSeoul();
-    final marked = doc.copyWith(
-      sentYmd: day,
-      callLogId: widget.callLogId ?? doc.callLogId,
-    );
+    if (action == SupportQuoteViewAction.close) return;
     try {
-      final user = ref.read(authControllerProvider);
-      final stored = await ref
-          .read(supportAsQuoteRepositoryProvider)
-          .upsert(marked, editorName: user?.name ?? user?.id);
-      final logId = (widget.callLogId ?? doc.callLogId ?? '').trim();
-      if (logId.isNotEmpty) {
-        await ref
-            .read(supportCallLogRepositoryProvider)
-            .markLatestQuoteSentForCallLog(
-              logId,
-              sentYmd: day,
-              createdBy: user?.name ?? user?.id,
-            );
+      if (action == SupportQuoteViewAction.unsent) {
+        await markSupportQuoteUnsent(ref, doc);
+      } else {
+        await markSupportQuoteSent(ref, doc, callLogId: widget.callLogId);
       }
-      final markedList = [..._items];
-      final mi = markedList.indexWhere((e) => e.id == stored.id);
-      if (mi >= 0) markedList[mi] = stored;
-      await _persist(markedList);
-    } catch (_) {}
+      await _store.setUnsynced(doc.id, false);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+    }
+    if (mounted) await _reload();
   }
 
   Future<void> _delete(SupportQuoteDocument doc) async {
@@ -208,7 +327,15 @@ class _SupportQuoteWriterScreenState
     if (ok != true || !mounted) return;
     try {
       await ref.read(supportAsQuoteRepositoryProvider).delete(doc.id);
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+      return;
+    }
+    await _store.setUnsynced(doc.id, false);
+    if (!mounted) return;
     await _persist(_items.where((e) => e.id != doc.id).toList());
   }
 
@@ -497,7 +624,8 @@ class _SupportQuoteEditorPageState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_quoteNo.trim().isEmpty) unawaited(_ensureQuoteNo());
-      _scheduleNameLookup(_nameCtrl.text);
+      // 저장된 견적서를 열 때는 명함 값이 적힌 연락처를 덮어쓰지 않게 한다.
+      if (widget.existing == null) _scheduleNameLookup(_nameCtrl.text);
     });
   }
 
@@ -781,7 +909,10 @@ class _SupportQuoteEditorPageState
       createdBy: (existing?.createdBy ?? '').trim().isNotEmpty
           ? existing!.createdBy
           : user,
-      callLogId: widget.callLogId ?? existing?.callLogId,
+      // 다른 접수에서 열어 고쳐도 원래 연결된 접수를 유지한다.
+      callLogId: (existing?.callLogId ?? '').trim().isNotEmpty
+          ? existing!.callLogId
+          : widget.callLogId,
       createdAt:
           existing?.createdAt ?? DateTime.now().toUtc().toIso8601String(),
       updatedBy: user,

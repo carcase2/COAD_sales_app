@@ -274,6 +274,41 @@ class SupportCallLogRepository {
     }
   }
 
+  /// 서버가 한 번에 주는 행 수 제한에 잘리지 않게 끝까지 나눠 읽는다.
+  Future<List<Map<String, dynamic>>> _fetchAllRows(
+    Future<List<Map<String, dynamic>>> Function(int from, int to) page,
+  ) async {
+    const size = 1000;
+    final out = <Map<String, dynamic>>[];
+    while (true) {
+      final rows = await page(out.length, out.length + size - 1);
+      out.addAll(rows);
+      if (rows.length < size) return out;
+    }
+  }
+
+  /// id 가 많으면 주소가 너무 길어지므로 나눠서 동시에 읽는다.
+  static List<List<String>> _idChunks(Iterable<String> ids, {int size = 150}) {
+    final all = ids.toList();
+    return [
+      for (var i = 0; i < all.length; i += size)
+        all.sublist(i, i + size > all.length ? all.length : i + size),
+    ];
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchCallLogsByIds(
+    Iterable<String> ids,
+  ) async {
+    final parts = await Future.wait([
+      for (final chunk in _idChunks(ids))
+        supportSupabaseClient()
+            .from('call_logs')
+            .select(_supportCallLogSelect)
+            .inFilter('id', chunk),
+    ]);
+    return [for (final p in parts) ...p];
+  }
+
   /// 접수별 마지막 상담 결과. 방문 기록 줄은 뺀다.
   Future<Map<String, SupportConsultSnapshot>> lastConsultSnapshots(
     Iterable<String> callLogIds,
@@ -285,13 +320,20 @@ class SupportCallLogRepository {
         .toList();
     if (ids.isEmpty) return const {};
     try {
-      final rows = await supportSupabaseClient()
-          .from('service_requests')
-          .select('call_log_id, description, created_at')
-          .inFilter('call_log_id', ids)
-          .order('created_at');
+      final parts = await Future.wait([
+        for (final chunk in _idChunks(ids))
+          _fetchAllRows(
+            (from, to) => supportSupabaseClient()
+                .from('service_requests')
+                .select('call_log_id, description, created_at')
+                .inFilter('call_log_id', chunk)
+                .order('created_at')
+                .order('id')
+                .range(from, to),
+          ),
+      ]);
       final byLog = <String, List<String>>{};
-      for (final row in List<Map<String, dynamic>>.from(rows)) {
+      for (final row in parts.expand((e) => e)) {
         final id = (row['call_log_id'] ?? '').toString();
         final desc = (row['description'] ?? '').toString();
         if (id.isEmpty || isSupportVisitReportText(desc)) continue;
@@ -936,10 +978,29 @@ class SupportCallLogRepository {
       await supportSupabaseClient()
           .from('call_logs')
           .update({'service_status_id': kSupportStatusInProgress})
-          .eq('id', logId);
+          .eq('id', logId)
+          // 완료·방문예정 접수는 견적을 다시 보내도 상태를 되돌리지 않는다.
+          .or(
+            'service_status_id.is.null,'
+            'service_status_id.in.($kSupportStatusReceived,$kSupportStatusInProgress)',
+          );
       return true;
     } catch (e) {
       throw ApiException('견적서 발송 여부를 접수에 반영하지 못했습니다. $e');
+    }
+  }
+
+  /// 견적서를 「미발송」으로 되돌릴 때 마지막 정식 견적서 상담의 발송완료도 지운다.
+  Future<void> markLatestQuoteUnsentForCallLog(String callLogId) async {
+    final logId = callLogId.trim();
+    if (logId.isEmpty) return;
+    final consults = await listConsultations(logId);
+    for (final c in consults.reversed) {
+      final parsed = parseSupportConsultation(c.description);
+      if (parsed.outcome != SupportConsultOutcome.quoteSend) continue;
+      if ((parsed.sentYmd ?? '').trim().isEmpty) return;
+      await markQuoteSent(consultationId: c.id, description: c.description);
+      return;
     }
   }
 
@@ -957,25 +1018,76 @@ class SupportCallLogRepository {
         events.add(event);
       }
 
+      // 서로 기다릴 필요가 없는 조회는 함께 보낸다. 하나라도 실패하면
+      // 「없음」으로 보이지 않게 전체를 오류로 돌린다.
+      final loaded = await Future.wait([
+        _fetchAllRows(
+          (from, to) => client
+              .from('service_requests')
+              .select('id, description, call_log_id, created_by, created_at')
+              .ilike('description', '$kSupportVisitReportMarker%')
+              .order('created_at', ascending: false)
+              .order('id')
+              .range(from, to),
+        ),
+        _fetchAllRows(
+          (from, to) => client
+              .from('call_logs')
+              .select(_supportCallLogSelect)
+              .gte('visit_date', fromYmd)
+              .lte('visit_date', toYmdInclusive)
+              .order('visit_date', ascending: false)
+              .order('id')
+              .range(from, to),
+        ),
+        _fetchAllRows(
+          (from, to) => client
+              .from('service_requests')
+              .select('id, description, call_log_id')
+              .ilike('description', '%발송예정%')
+              .order('created_at', ascending: false)
+              .order('id')
+              .range(from, to),
+        ),
+      ]);
+      final reports = loaded[0];
+      final visitRows = loaded[1];
+      final reqs = loaded[2];
+
       final byLog = <String, List<SupportVisitReport>>{};
-      try {
-        final reports = await client
-            .from('service_requests')
-            .select('id, description, call_log_id, created_by, created_at')
-            .ilike('description', '$kSupportVisitReportMarker%')
-            .limit(800);
-        for (final row in List<Map<String, dynamic>>.from(reports)) {
-          final parsed = parseSupportVisitReport(
-            (row['description'] ?? '').toString(),
-            id: (row['id'] ?? '').toString(),
-            createdBy: row['created_by']?.toString(),
-            createdAt: parseSupabaseTimestampUtc(row['created_at']),
-          );
-          final id = (row['call_log_id'] ?? '').toString();
-          if (parsed == null || id.isEmpty) continue;
-          byLog.putIfAbsent(id, () => []).add(parsed);
+      for (final row in reports) {
+        final parsed = parseSupportVisitReport(
+          (row['description'] ?? '').toString(),
+          id: (row['id'] ?? '').toString(),
+          createdBy: row['created_by']?.toString(),
+          createdAt: parseSupabaseTimestampUtc(row['created_at']),
+        );
+        final id = (row['call_log_id'] ?? '').toString();
+        if (parsed == null || id.isEmpty) continue;
+        byLog.putIfAbsent(id, () => []).add(parsed);
+      }
+
+      final rowsByLog = <String, List<Map<String, dynamic>>>{};
+      for (final row in reqs) {
+        final parsed = parseSupportConsultation(
+          (row['description'] ?? '').toString(),
+        );
+        final ymd = parsed.ymd;
+        if (parsed.outcome != SupportConsultOutcome.quoteSend ||
+            ymd == null ||
+            ymd.compareTo(fromYmd) < 0 ||
+            ymd.compareTo(toYmdInclusive) > 0) {
+          continue;
         }
-      } catch (_) {}
+        final logId = (row['call_log_id'] ?? '').toString();
+        if (logId.isEmpty) continue;
+        rowsByLog.putIfAbsent(logId, () => []).add(row);
+      }
+
+      final linkedLogs = await Future.wait([
+        _fetchCallLogsByIds(byLog.keys),
+        _fetchCallLogsByIds(rowsByLog.keys),
+      ]);
 
       SupportVisitReport? reportOnDay(String logId, String ymd) {
         for (final r in byLog[logId] ?? const <SupportVisitReport>[]) {
@@ -990,13 +1102,7 @@ class SupportCallLogRepository {
         return t.length >= 5 ? t.substring(0, 5) : t;
       }
 
-      final visitRows = await client
-          .from('call_logs')
-          .select(_supportCallLogSelect)
-          .gte('visit_date', fromYmd)
-          .lte('visit_date', toYmdInclusive)
-          .limit(400);
-      for (final row in List<Map<String, dynamic>>.from(visitRows)) {
+      for (final row in visitRows) {
         final log = SupportCallLog.fromJson(row);
         final ymd = _rowYmd(row['visit_date']) ?? log.visitDate;
         if (ymd == null || ymd.isEmpty) continue;
@@ -1021,148 +1127,115 @@ class SupportCallLogRepository {
       }
 
       if (byLog.isNotEmpty) {
-        try {
-          final logs = await client
-              .from('call_logs')
-              .select(_supportCallLogSelect)
-              .inFilter('id', byLog.keys.toList())
-              .limit(400);
-          for (final row in List<Map<String, dynamic>>.from(logs)) {
-            final log = SupportCallLog.fromJson(row);
-            for (final report
-                in byLog[log.id] ?? const <SupportVisitReport>[]) {
-                final visitYmd = report.visitYmd;
-              if (visitYmd.compareTo(fromYmd) >= 0 &&
-                  visitYmd.compareTo(toYmdInclusive) <= 0) {
-                final scheduledYmd =
-                    (report.scheduledYmd ?? '').trim().isNotEmpty
-                    ? report.scheduledYmd!.trim()
-                    : visitYmd;
-                final scheduledTime =
-                    normalizeTime(report.scheduledTime) ??
-                    ((log.visitDate ?? '') == scheduledYmd
-                        ? normalizeTime(log.visitTime)
-                        : null) ??
-                    normalizeTime(report.visitTime);
-                addEvent(
-                  SupportScheduleEvent(
-                    kind: SupportScheduleKind.visit,
-                    ymd: visitYmd,
-                    log: log,
-                    caption: report.completed ? '방문완료' : '방문',
-                    visitReport: report,
-                    scheduledYmd: scheduledYmd,
-                    scheduledTime: scheduledTime,
-                    actualYmd: visitYmd,
-                    actualTime: normalizeTime(report.visitTime),
-                  ),
-                );
-              }
-              final next = report.nextVisitYmd ?? '';
-              if (!report.completed &&
-                  next.isNotEmpty &&
-                  next.compareTo(fromYmd) >= 0 &&
-                  next.compareTo(toYmdInclusive) <= 0) {
-                addEvent(
-                  SupportScheduleEvent(
-                    kind: SupportScheduleKind.visit,
-                    ymd: next,
-                    log: log,
-                    caption: '재방문예정',
-                    visitReport: report,
-                    scheduledYmd: next,
-                    scheduledTime: normalizeTime(report.nextVisitTime) ??
-                        normalizeTime(log.visitTime),
-                    actualYmd: null,
-                    actualTime: null,
-                  ),
-                );
-              }
-              final calendarYmd = report.depositCalendarYmd ?? '';
-              if (report.isPaid &&
-                  calendarYmd.isNotEmpty &&
-                  calendarYmd.compareTo(fromYmd) >= 0 &&
-                  calendarYmd.compareTo(toYmdInclusive) <= 0) {
-                final due = (report.depositYmd ?? '').trim();
-                final paidDay = report.effectiveDepositPaidYmd ?? '';
-                final caption = report.depositPaid
-                    ? (due.isNotEmpty && due != paidDay
-                          ? '입금완료 $paidDay · 예정 $due'
-                          : '입금완료 $paidDay')
-                    : '입금예정';
-                addEvent(
-                  SupportScheduleEvent(
-                    kind: SupportScheduleKind.deposit,
-                    ymd: calendarYmd,
-                    log: log,
-                    caption: caption,
-                    amount: report.amount,
-                    depositPaid: report.depositPaid,
-                    visitReport: report,
-                    scheduledYmd: due.isEmpty ? null : due,
-                    actualYmd: report.depositPaid ? paidDay : null,
-                  ),
-                );
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
-      try {
-        final reqs = await client
-            .from('service_requests')
-            .select('id, description, call_log_id')
-            .ilike('description', '%발송예정%')
-            .limit(500);
-        final rowsByLog = <String, List<Map<String, dynamic>>>{};
-        for (final row in List<Map<String, dynamic>>.from(reqs)) {
-          final parsed = parseSupportConsultation(
-            (row['description'] ?? '').toString(),
-          );
-          final ymd = parsed.ymd;
-          if (parsed.outcome != SupportConsultOutcome.quoteSend ||
-              ymd == null ||
-              ymd.compareTo(fromYmd) < 0 ||
-              ymd.compareTo(toYmdInclusive) > 0) {
-            continue;
-          }
-          final logId = (row['call_log_id'] ?? '').toString();
-          if (logId.isEmpty) continue;
-          rowsByLog.putIfAbsent(logId, () => []).add(row);
-        }
-        if (rowsByLog.isNotEmpty) {
-          final logs = await client
-              .from('call_logs')
-              .select(_supportCallLogSelect)
-              .inFilter('id', rowsByLog.keys.toList())
-              .limit(400);
-          for (final row in List<Map<String, dynamic>>.from(logs)) {
-            final log = SupportCallLog.fromJson(row);
-            for (final req in rowsByLog[log.id] ?? const []) {
-              final parsed = parseSupportConsultation(
-                (req['description'] ?? '').toString(),
-              );
-              final ymd = parsed.ymd;
-              if (ymd == null) continue;
+        for (final row in linkedLogs[0]) {
+          final log = SupportCallLog.fromJson(row);
+          for (final report
+              in byLog[log.id] ?? const <SupportVisitReport>[]) {
+            final visitYmd = report.visitYmd;
+            if (visitYmd.compareTo(fromYmd) >= 0 &&
+                visitYmd.compareTo(toYmdInclusive) <= 0) {
+              final scheduledYmd =
+                  (report.scheduledYmd ?? '').trim().isNotEmpty
+                  ? report.scheduledYmd!.trim()
+                  : visitYmd;
+              final scheduledTime =
+                  normalizeTime(report.scheduledTime) ??
+                  ((log.visitDate ?? '') == scheduledYmd
+                      ? normalizeTime(log.visitTime)
+                      : null) ??
+                  normalizeTime(report.visitTime);
               addEvent(
                 SupportScheduleEvent(
-                  kind: SupportScheduleKind.quoteSend,
-                  ymd: ymd,
+                  kind: SupportScheduleKind.visit,
+                  ymd: visitYmd,
                   log: log,
-                  consultationId: (req['id'] ?? '').toString(),
-                  consultationDescription: (req['description'] ?? '')
-                      .toString(),
-                  quoteSentYmd: parsed.sentYmd,
-                  caption: (parsed.sentYmd ?? '').isEmpty
-                      ? '견적서 발송예정'
-                      : '발송완료 ${parsed.sentYmd}',
+                  caption: report.completed ? '방문완료' : '방문',
+                  visitReport: report,
+                  scheduledYmd: scheduledYmd,
+                  scheduledTime: scheduledTime,
+                  actualYmd: visitYmd,
+                  actualTime: normalizeTime(report.visitTime),
+                ),
+              );
+            }
+            final next = report.nextVisitYmd ?? '';
+            // 일정 변경으로 날짜가 옮겨졌으면 예전 재방문일은 남기지 않는다.
+            if (!report.completed &&
+                next.isNotEmpty &&
+                next == (log.visitDate ?? '').trim() &&
+                next.compareTo(fromYmd) >= 0 &&
+                next.compareTo(toYmdInclusive) <= 0) {
+              addEvent(
+                SupportScheduleEvent(
+                  kind: SupportScheduleKind.visit,
+                  ymd: next,
+                  log: log,
+                  caption: '재방문예정',
+                  visitReport: report,
+                  scheduledYmd: next,
+                  scheduledTime: normalizeTime(report.nextVisitTime) ??
+                      normalizeTime(log.visitTime),
+                  actualYmd: null,
+                  actualTime: null,
+                ),
+              );
+            }
+            final calendarYmd = report.depositCalendarYmd ?? '';
+            if (report.isPaid &&
+                calendarYmd.isNotEmpty &&
+                calendarYmd.compareTo(fromYmd) >= 0 &&
+                calendarYmd.compareTo(toYmdInclusive) <= 0) {
+              final due = (report.depositYmd ?? '').trim();
+              final paidDay = report.effectiveDepositPaidYmd ?? '';
+              final caption = report.depositPaid
+                  ? (due.isNotEmpty && due != paidDay
+                        ? '입금완료 $paidDay · 예정 $due'
+                        : '입금완료 $paidDay')
+                  : '입금예정';
+              addEvent(
+                SupportScheduleEvent(
+                  kind: SupportScheduleKind.deposit,
+                  ymd: calendarYmd,
+                  log: log,
+                  caption: caption,
+                  amount: report.amount,
+                  depositPaid: report.depositPaid,
+                  visitReport: report,
+                  scheduledYmd: due.isEmpty ? null : due,
+                  actualYmd: report.depositPaid ? paidDay : null,
                 ),
               );
             }
           }
         }
-      } catch (_) {}
+      }
+
+      if (rowsByLog.isNotEmpty) {
+        for (final row in linkedLogs[1]) {
+          final log = SupportCallLog.fromJson(row);
+          for (final req in rowsByLog[log.id] ?? const []) {
+            final parsed = parseSupportConsultation(
+              (req['description'] ?? '').toString(),
+            );
+            final ymd = parsed.ymd;
+            if (ymd == null) continue;
+            addEvent(
+              SupportScheduleEvent(
+                kind: SupportScheduleKind.quoteSend,
+                ymd: ymd,
+                log: log,
+                consultationId: (req['id'] ?? '').toString(),
+                consultationDescription: (req['description'] ?? '')
+                    .toString(),
+                quoteSentYmd: parsed.sentYmd,
+                caption: (parsed.sentYmd ?? '').isEmpty
+                    ? '견적서 발송예정'
+                    : '발송완료 ${parsed.sentYmd}',
+              ),
+            );
+          }
+        }
+      }
       return events;
     } catch (e) {
       throw ApiException('일정을 불러오지 못했습니다. $e');
@@ -1478,6 +1551,7 @@ String rewriteSupportQuoteSentLine(String description, {String? sentYmd}) {
     SupportConsultOutcome.quoteSend,
     ymd: planned.isEmpty ? sentYmd : planned,
     sentYmd: sentYmd,
+    amount: parsed.amount,
   );
   if (parsed.body.isEmpty) return head;
   return '$head\n${parsed.body}';

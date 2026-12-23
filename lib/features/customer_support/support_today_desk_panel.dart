@@ -13,6 +13,7 @@ import 'package:coad_customer_calls/features/customer_support/customer_support_s
 import 'package:coad_customer_calls/features/customer_support/customer_support_widgets.dart';
 import 'package:coad_customer_calls/features/customer_support/support_due_schedule.dart';
 import 'package:coad_customer_calls/features/customer_support/support_first_consultation_sheet.dart';
+import 'package:coad_customer_calls/features/customer_support/support_quote_document.dart';
 import 'package:coad_customer_calls/features/customer_support/support_quote_writer_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/support_today_desk.dart';
 import 'package:coad_customer_calls/features/customer_support/support_visit_report_sheet.dart';
@@ -782,25 +783,47 @@ Future<void> _runAction(
         if (saved && context.mounted) await _refresh(ref);
       case SupportNextAction.quote:
         final log = item.log;
-        await pushSupportQuoteEditor(
+        final site = SupportSiteSample(
+          id: log.id,
+          name: log.customerName.trim(),
+          address: log.address ?? '',
+          phone: log.customerPhone,
+          assignee: log.createdBy ?? '',
+          revisitCount: 0,
+          installCompletedYmd: null,
+          addresses: [
+            if ((log.address ?? '').trim().isNotEmpty) log.address!.trim(),
+          ],
+          history: const [],
+          quotes: const [],
+          hasBusinessLicense: false,
+          hasChecksheet: false,
+        );
+        // 이미 써 둔 미발송 견적서가 있으면 새로 쓰지 않고 그것을 연다.
+        final linked = await ref
+            .read(supportAsQuoteRepositoryProvider)
+            .listForReception(callLogId: log.id);
+        if (!context.mounted) return;
+        final unsent = linked.where(
+          (q) => !q.isSent && (q.callLogId ?? '').trim() == log.id,
+        );
+        SupportQuoteDocument? doc = unsent.isEmpty ? null : unsent.first;
+        if (doc == null) {
+          final draft = await pushSupportQuoteEditor(
+            context,
+            callLogId: log.id,
+            site: site,
+          );
+          if (draft == null || !context.mounted) return;
+          doc = await saveSupportQuote(context, ref, draft);
+        }
+        if (doc == null || !context.mounted) return;
+        await runSupportQuoteSendFlow(
           context,
+          ref,
+          doc: doc,
           callLogId: log.id,
-          site: SupportSiteSample(
-            id: log.id,
-            name: log.customerName.trim(),
-            address: log.address ?? '',
-            phone: log.customerPhone,
-            assignee: log.createdBy ?? '',
-            revisitCount: 0,
-            installCompletedYmd: null,
-            addresses: [
-              if ((log.address ?? '').trim().isNotEmpty) log.address!.trim(),
-            ],
-            history: const [],
-            quotes: const [],
-            hasBusinessLicense: false,
-            hasChecksheet: false,
-          ),
+          site: site,
         );
         if (context.mounted) await _refresh(ref);
       case SupportNextAction.deposit:

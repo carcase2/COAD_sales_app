@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coad_customer_calls/core/constants/app_meta.dart';
 import 'package:coad_customer_calls/core/utils/admin_permissions.dart';
 import 'package:coad_customer_calls/features/assistant/assistant_sheet.dart';
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
@@ -25,7 +26,9 @@ import 'package:coad_customer_calls/core/widgets/ux_onboarding_sheet.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_providers.dart';
 import 'package:coad_customer_calls/features/general_schedule/general_schedule_screen.dart';
 import 'package:coad_customer_calls/features/home/home_hub_screen.dart';
+import 'package:coad_customer_calls/features/home/home_navigation.dart';
 import 'package:coad_customer_calls/features/home/home_providers.dart';
+import 'package:coad_customer_calls/features/home/sales_today_desk.dart';
 import 'package:coad_customer_calls/features/issuance/issuance_helpers.dart';
 import 'package:coad_customer_calls/features/issuance/issuance_request_provider.dart';
 import 'package:coad_customer_calls/features/issuance/issuance_request_screen.dart';
@@ -240,10 +243,52 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
   }
 
   DateTime? _lastResumeRefreshAt;
+  String _lastSeenTodayYmd = todayYmdSeoul();
+
+  /// 앱을 켜 둔 채 날이 바뀌었으면 홈의 「금일」을 새 날짜로 옮긴다.
+  /// 지난 날짜를 일부러 보고 있던 경우는 그대로 둔다.
+  void _rollHomeToTodayIfDayChanged() {
+    final today = todayYmdSeoul();
+    final previous = _lastSeenTodayYmd;
+    if (today == previous) return;
+    _lastSeenTodayYmd = today;
+    String anchorFor(String ymd) => switch (ref.read(homeHubNavStepProvider)) {
+      HubNavStep.day => ymd,
+      HubNavStep.week => seoulWeekRangeContaining(ymd).$1,
+      HubNavStep.month => firstDayOfMonthYmd(ymd),
+    };
+    final anchor = ref.read(homeHubFlowAnchorYmdProvider.notifier);
+    if (anchor.state == previous || anchor.state == anchorFor(previous)) {
+      anchor.state = anchorFor(today);
+    }
+    invalidateHomeSalesCaches(ref.invalidate);
+    ref.invalidate(salesTodayDeskProvider);
+  }
+
+  /// 일정 알림을 눌렀을 때 위에 열린 화면을 닫아 일정 탭이 보이게 한다.
+  /// 작성 중일 수 있는 화면(뒤로가기 확인이 걸린 화면·접수 등록)은 닫지 않고 안내만 한다.
+  void _revealMainTabForSchedule() {
+    var blocked = false;
+    Navigator.of(context).popUntil((route) {
+      if (route.isFirst) return true;
+      final name = route.settings.name;
+      blocked =
+          route.popDisposition == RoutePopDisposition.doNotPop ||
+          name == kSalesCallCreateRouteName ||
+          name == kGosuCallCreateRouteName ||
+          name == kReceptionCreateRouteName;
+      return blocked;
+    });
+    if (!blocked) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('열려 있는 화면을 닫으면 일정이 보입니다.')),
+    );
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _rollHomeToTodayIfDayChanged();
       unawaited(NotificationService.onAppResumed());
       final user = ref.read(authControllerProvider);
       if (user != null) {
@@ -882,12 +927,14 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
       ref.read(pendingGeneralScheduleLaunchProvider.notifier).state = false;
       NotificationService.clearPendingGeneralScheduleNavigation();
       _selectGeneralScheduleTab();
+      _revealMainTabForSchedule();
     });
     ref.listen(pendingDaeguScheduleLaunchProvider, (prev, next) {
       if (next != true || !context.mounted) return;
       ref.read(pendingDaeguScheduleLaunchProvider.notifier).state = false;
       NotificationService.clearPendingDaeguScheduleNavigation();
       _selectDaeguScheduleTab();
+      _revealMainTabForSchedule();
     });
     ref.listen(pendingQuoterLaunchProvider, (prev, next) {
       if (next != true || !context.mounted) return;

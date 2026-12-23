@@ -1,6 +1,7 @@
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/data/support_call_log_repository.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_intake_screen.dart';
+import 'package:coad_customer_calls/features/customer_support/support_schedule_filters.dart';
 import 'package:coad_customer_calls/features/customer_support/support_unit_price.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,7 +149,7 @@ String _depositReason(SupportScheduleEvent e, {required bool overdue}) {
 bool _isOpenVisit(SupportScheduleEvent e) {
   if (e.kind != SupportScheduleKind.visit) return false;
   if (e.log.serviceStatusId == kSupportStatusCompleted) return false;
-  return true;
+  return !supportVisitAlreadyRecorded(e);
 }
 
 /// [todayReceptions]는 오늘 접수된 건. [dueEvents]는 오늘까지의 방문/발송/입금.
@@ -279,53 +280,52 @@ SupportTodayDesk buildSupportTodayDesk({
 final supportTodayDeskProvider = FutureProvider<SupportTodayDesk>((ref) async {
   final repo = ref.read(supportCallLogRepositoryProvider);
   final today = todayYmdSeoul();
-  final events = await repo.listDueScheduleEvents(todayYmd: today);
-  final todayReceptions = await repo.list(
-    fromYmd: today,
-    toYmdInclusive: today,
-    limit: 400,
+  final waitFuture = _loadSupportWaitCounts(ref);
+  final loaded = await Future.wait<Object>([
+    repo.listDueScheduleEvents(todayYmd: today),
+    repo.list(fromYmd: today, toYmdInclusive: today, limit: 400),
+  ]);
+  final events = loaded[0] as List<SupportScheduleEvent>;
+  final todayReceptions = loaded[1] as List<SupportCallLog>;
+  final wait = await waitFuture;
+  return buildSupportTodayDesk(
+    todayYmd: today,
+    todayReceptions: todayReceptions,
+    dueEvents: events,
+    feedbackWait: wait.feedback,
+    verbalWait: wait.verbal,
+    quoteSentWait: wait.quoteSent,
   );
-  var feedbackWait = 0;
-  var verbalWait = 0;
-  var quoteSentWait = 0;
+});
+
+/// 고객 답 대기 건수. 실패해도 오늘 할 일은 보여야 하므로 0으로 둔다.
+Future<({int feedback, int verbal, int quoteSent})> _loadSupportWaitCounts(
+  Ref ref,
+) async {
+  final repo = ref.read(supportCallLogRepositoryProvider);
+  final quotes = ref.read(supportAsQuoteRepositoryProvider);
+  var feedback = 0;
+  var verbal = 0;
+  var quoteSent = 0;
   try {
     final progress = await repo.list(
       statusId: kSupportStatusInProgress,
       limit: 400,
     );
-    final snapsRaw = await repo.lastConsultSnapshots(progress.map((e) => e.id));
-    Map<String, SupportConsultSnapshot> snaps = snapsRaw;
-    try {
-      final sentByLog = await ref
-          .read(supportAsQuoteRepositoryProvider)
-          .sentYmdForCallLogs(
-            progress.map(
-              (e) => (
-                id: e.id,
-                phone: e.customerPhone,
-                customerName: e.customerName,
-              ),
-            ),
-          );
-      snaps = enrichConsultSnapshotsWithQuoteSent(snapsRaw, sentByLog);
-    } catch (_) {}
+    // sentYmdByCallLogIds 는 실패하면 빈 값을 준다.
+    final sentFuture = quotes.sentYmdByCallLogIds(progress.map((e) => e.id));
+    final raw = await repo.lastConsultSnapshots(progress.map((e) => e.id));
+    final snaps = enrichConsultSnapshotsWithQuoteSent(raw, await sentFuture);
     for (final s in snaps.values) {
       if (s.outcome == SupportConsultOutcome.feedbackWait) {
-        feedbackWait += 1;
+        feedback += 1;
       } else if (s.outcome == SupportConsultOutcome.verbalQuote) {
-        verbalWait += 1;
+        verbal += 1;
       } else if (s.outcome == SupportConsultOutcome.quoteSend &&
           (s.sentYmd ?? '').trim().isNotEmpty) {
-        quoteSentWait += 1;
+        quoteSent += 1;
       }
     }
   } catch (_) {}
-  return buildSupportTodayDesk(
-    todayYmd: today,
-    todayReceptions: todayReceptions,
-    dueEvents: events,
-    feedbackWait: feedbackWait,
-    verbalWait: verbalWait,
-    quoteSentWait: quoteSentWait,
-  );
-});
+  return (feedback: feedback, verbal: verbal, quoteSent: quoteSent);
+}

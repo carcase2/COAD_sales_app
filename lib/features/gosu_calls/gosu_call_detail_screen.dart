@@ -17,6 +17,7 @@ import 'package:coad_customer_calls/features/sales_calls/widgets/sales_call_atta
 import 'package:coad_customer_calls/models/gosu_sales_call.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
+import 'package:coad_customer_calls/data/gosu_sales_calls_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -97,20 +98,15 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
     });
     try {
       final repo = ref.read(gosuSalesCallsRepositoryProvider);
+      // 담당자 목록은 따로 받는다 — 늦거나 실패해도 상세를 막지 않는다.
+      unawaited(_loadAssigneeNames(repo));
       final detailed = await repo.fetchById(widget.id);
-      // 담당자 목록 실패로 상세까지 막지 않는다 — 수정 화면에서 다시 불러올 수 있다.
-      List<String>? names;
-      try {
-        names = await repo.fetchAssignees();
-      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _row = detailed;
         _detailLoaded = true;
         // 이미 수정 중이면 입력하던 값을 덮어쓰지 않는다.
         if (!_editing) _applyRowToEditors(detailed);
-        if (names != null) _assignees = names;
-        _assigneesFailed = names == null;
         _loading = false;
       });
     } catch (e) {
@@ -120,6 +116,18 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _loadAssigneeNames(GosuSalesCallsRepository repo) async {
+    List<String>? names;
+    try {
+      names = await repo.fetchAssignees();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      if (names != null) _assignees = names;
+      _assigneesFailed = names == null;
+    });
   }
 
   bool get _dirty {

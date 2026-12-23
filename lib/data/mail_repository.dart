@@ -48,13 +48,15 @@ class MailRepository {
   String get _mailApiBase => _deps.coadHomeBaseUrl;
 
   Future<MailCatalog> fetchCatalog() async {
-    final assignees = await fetchAssignees();
-    final files = await fetchFiles();
-    final categories = await fetchCategories();
+    final loaded = await Future.wait<Object>([
+      fetchAssignees(),
+      fetchFiles(),
+      fetchCategories(),
+    ]);
     return MailCatalog(
-      assignees: assignees,
-      files: files,
-      categories: categories,
+      assignees: loaded[0] as List<MailAssignee>,
+      files: loaded[1] as List<MailFile>,
+      categories: loaded[2] as List<MailCategory>,
     );
   }
 
@@ -263,7 +265,8 @@ class MailRepository {
         'sender_user_name': req.sender?.name,
         'attachments': req.attachments.map((e) => e.toJson()).toList(),
         'status': status,
-        if (status == 'success') 'sent_at': DateTime.now().toIso8601String(),
+        if (status == 'success')
+          'sent_at': DateTime.now().toUtc().toIso8601String(),
         'error_message': ?error,
       });
     } catch (_) {}

@@ -1,3 +1,4 @@
+import 'package:coad_customer_calls/features/mes/mes_action.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +10,8 @@ class MesOrderScreen extends ConsumerStatefulWidget {
   ConsumerState<MesOrderScreen> createState() => _MesOrderScreenState();
 }
 
-class _MesOrderScreenState extends ConsumerState<MesOrderScreen> {
+class _MesOrderScreenState extends ConsumerState<MesOrderScreen>
+    with MesActionMixin {
   final _customer = TextEditingController();
   final _site = TextEditingController();
   final _width = TextEditingController();
@@ -22,7 +24,17 @@ class _MesOrderScreenState extends ConsumerState<MesOrderScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    guardMes(_load);
+  }
+
+  @override
+  void dispose() {
+    _customer.dispose();
+    _site.dispose();
+    _width.dispose();
+    _height.dispose();
+    _qty.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -58,7 +70,12 @@ class _MesOrderScreenState extends ConsumerState<MesOrderScreen> {
           TextField(controller: _height, decoration: const InputDecoration(labelText: '높이 mm'), keyboardType: TextInputType.number),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: () async {
+            onPressed: mesBusy ? null : () => runMesAction(() async {
+              if (_products.isEmpty) await _load();
+              if (_productId == null) {
+                if (mounted) setState(() => _msg = '모델 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
+                return;
+              }
               final body = {
                 'customer': {'name': _customer.text},
                 'site': {'name': _site.text},
@@ -76,8 +93,9 @@ class _MesOrderScreenState extends ConsumerState<MesOrderScreen> {
                 'confirmShortage': true,
               };
               final res = await ref.read(mesRepositoryProvider).post('/api/orders', body);
+              if (!mounted) return;
               setState(() => _msg = res['error']?.toString() ?? '등록 ${res['order']?['inquiry_no'] ?? '완료'}');
-            },
+            }),
             child: const Text('등록'),
           ),
           if (_msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_msg)),

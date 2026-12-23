@@ -23,7 +23,8 @@ class MailSendPage extends ConsumerStatefulWidget {
   ConsumerState<MailSendPage> createState() => _MailSendPageState();
 }
 
-class _MailSendPageState extends ConsumerState<MailSendPage> {
+class _MailSendPageState extends ConsumerState<MailSendPage>
+    with AutomaticKeepAliveClientMixin {
   final _toCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
@@ -39,6 +40,10 @@ class _MailSendPageState extends ConsumerState<MailSendPage> {
   bool _didCollapseGroups = false;
   bool _manualEmail = false;
   MailReuseRequest? _pendingReuse;
+
+  /// 「보낸 메일」 탭을 보고 와도 고른 받는 사람·첨부와 보내는 중 상태를 지킨다.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -465,6 +470,7 @@ class _MailSendPageState extends ConsumerState<MailSendPage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     ref.listen<MailReuseRequest?>(mailReuseProvider, (prev, next) {
       if (next == null) return;
       final catalog = ref.read(mailCatalogProvider).valueOrNull;

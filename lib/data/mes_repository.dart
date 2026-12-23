@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:coad_customer_calls/core/config/env.dart';
 import 'package:coad_customer_calls/core/constants/storage_keys.dart';
+import 'package:coad_customer_calls/core/network/api_exception.dart';
 import 'package:coad_customer_calls/data/app_dependencies.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
@@ -48,6 +49,25 @@ class MesRepository {
     await _deps.secure.delete(key: StorageKeys.mesJwt);
   }
 
+  /// 거절된 요청이 성공처럼 지나가지 않도록 상태 코드를 확인한다.
+  Map<String, dynamic> _decode(http.Response res) {
+    Object? body;
+    try {
+      body = jsonDecode(res.body);
+    } on FormatException {
+      body = null;
+    }
+    final map = body is Map<String, dynamic> ? body : null;
+    if (res.statusCode < 200 || res.statusCode >= 300 || map == null) {
+      final error = map?['error']?.toString().trim() ?? '';
+      throw ApiException(
+        error.isNotEmpty ? error : 'MES 요청에 실패했습니다. (${res.statusCode})',
+        statusCode: res.statusCode,
+      );
+    }
+    return map;
+  }
+
   Future<Map<String, dynamic>> get(String path) async {
     final res = await http.get(
       Uri.parse('$mesApiUrl$path'),
@@ -55,7 +75,7 @@ class MesRepository {
         if (_token != null) 'Authorization': 'Bearer $_token',
       },
     );
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    return _decode(res);
   }
 
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
@@ -67,6 +87,6 @@ class MesRepository {
       },
       body: jsonEncode(body ?? {}),
     );
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    return _decode(res);
   }
 }

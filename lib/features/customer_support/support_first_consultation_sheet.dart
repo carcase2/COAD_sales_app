@@ -69,6 +69,9 @@ class _SupportFirstConsultationSheetState
   String? _visitTeamLabel;
   String? _visitTime;
   SupportQuoteDocument? _quoteDoc;
+
+  /// 견적서를 서버에 저장하지 못했으면 상담 저장 때 먼저 다시 저장한다.
+  bool _quoteUnsaved = false;
   String? _quoteConsultBlock;
 
   @override
@@ -168,24 +171,15 @@ class _SupportFirstConsultationSheetState
       existing: _quoteDoc,
     );
     if (draft == null || !mounted) return;
-    SupportQuoteDocument stored = draft;
-    try {
-      stored = await ref.read(supportAsQuoteRepositoryProvider).upsert(
-        draft,
-        editorName: ref.read(authControllerProvider)?.name ??
-            ref.read(authControllerProvider)?.id,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
-    }
+    final synced = await saveSupportQuote(context, ref, draft);
     if (!mounted) return;
+    final stored = synced ?? draft;
     setState(() {
       _quoteDoc = stored;
+      _quoteUnsaved = synced == null;
       _applyQuoteToConsult(stored);
     });
+    if (synced == null) return;
     await _handleQuoteView(stored);
   }
 
@@ -196,35 +190,72 @@ class _SupportFirstConsultationSheetState
   }
 
   Future<void> _handleQuoteView(SupportQuoteDocument doc) async {
-    final action = await showSupportQuoteExportSheet(context, doc: doc);
+    // 접수 상담은 아래 「저장」에서 한 번만 남긴다.
+    final action = await showSupportQuoteExportSheet(
+      context,
+      doc: doc,
+      syncReception: false,
+    );
     if (!mounted) return;
     if (action == SupportQuoteViewAction.edit) {
       await _openQuoteWriter();
       return;
     }
-    if (action != SupportQuoteViewAction.sent) return;
-    final day = todayYmdSeoul();
-    final marked = doc.copyWith(
-      sentYmd: day,
-      callLogId: widget.log.id,
-    );
+    if (action == SupportQuoteViewAction.close) return;
+    if (action == SupportQuoteViewAction.unsent) {
+      try {
+        await markSupportQuoteUnsent(ref, doc);
+        if (!mounted) return;
+        setState(() => _quoteDoc = doc.copyWith(clearSentYmd: true));
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+      }
+      return;
+    }
     try {
-      final stored = await ref.read(supportAsQuoteRepositoryProvider).upsert(
-        marked,
-        editorName: ref.read(authControllerProvider)?.name ??
-            ref.read(authControllerProvider)?.id,
-      );
-      await ref.read(supportCallLogRepositoryProvider).markLatestQuoteSentForCallLog(
-        widget.log.id,
-        sentYmd: day,
-        createdBy: ref.read(authControllerProvider)?.name,
+      final stored = await markSupportQuoteSent(
+        ref,
+        doc,
+        callLogId: widget.log.id,
+        syncReception: false,
       );
       if (!mounted) return;
-      setState(() => _quoteDoc = stored);
+      setState(() {
+        _quoteDoc = stored;
+        _quoteUnsaved = false;
+      });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _quoteDoc = marked);
+      setState(() {
+        _quoteDoc = supportQuoteMarkedSent(
+          doc,
+          day: todayYmdSeoul(),
+          callLogId: widget.log.id,
+        );
+        _quoteUnsaved = true;
+      });
     }
+  }
+
+  /// 견적서를 보낸 뒤 상담을 저장하지 않고 닫아도 접수에는 발송을 남긴다.
+  void _syncSentQuoteOnCancel() {
+    final doc = _quoteDoc;
+    if (doc == null || !doc.isSent || _quoteUnsaved) return;
+    final user = ref.read(authControllerProvider);
+    unawaited(
+      ref
+          .read(supportCallLogRepositoryProvider)
+          .markLatestQuoteSentForCallLog(
+            widget.log.id,
+            sentYmd: doc.sentYmd,
+            createdBy: user?.name ?? user?.id,
+          )
+          // 실패해도 접수 목록을 열 때 다시 맞춰진다.
+          .catchError((_) => false),
+    );
   }
 
   Future<void> _save() async {
@@ -291,9 +322,15 @@ class _SupportFirstConsultationSheetState
     setState(() => _saving = true);
     try {
       final user = ref.read(authControllerProvider);
-      await ref
-          .read(supportCallLogRepositoryProvider)
-          .addConsultation(
+      final repo = ref.read(supportCallLogRepositoryProvider);
+      final quoteDoc = _quoteDoc;
+      if (_quoteUnsaved && quoteDoc != null) {
+        _quoteDoc = await ref
+            .read(supportAsQuoteRepositoryProvider)
+            .upsert(quoteDoc, editorName: user?.name ?? user?.id);
+        _quoteUnsaved = false;
+      }
+      await repo.addConsultation(
             callLogId: widget.log.id,
             description: consultText,
             createdBy: user?.name ?? user?.id,
@@ -310,6 +347,21 @@ class _SupportFirstConsultationSheetState
                 ? _quoteDoc?.total
                 : null,
           );
+      // 상담 전에 이미 보낸 견적서면 방금 남긴 상담을 발송완료로 맞춘다.
+      final sentDoc = _quoteDoc;
+      if (_outcome == SupportConsultOutcome.quoteSend &&
+          (sentDoc?.isSent ?? false)) {
+        try {
+          await repo.markLatestQuoteSentForCallLog(
+            widget.log.id,
+            sentYmd: sentDoc!.sentYmd,
+            createdBy: user?.name ?? user?.id,
+          );
+        } catch (_) {
+          // 상담은 저장됐다. 발송 표시는 접수 목록을 열 때 다시 맞춰진다.
+        }
+      }
+      if (!mounted) return;
       invalidateSupportWorkCaches(ref);
       unawaited(refreshSupportDueReminders(ref));
       if (!mounted) return;
@@ -328,6 +380,15 @@ class _SupportFirstConsultationSheetState
     final scheme = Theme.of(context).colorScheme;
     final media = MediaQuery.of(context);
     // 키보드는 시트 전체를 올리고, Android 네비는 하단 버튼 SafeArea로만 처리.
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop && result != true) _syncSentQuoteOnCancel();
+      },
+      child: _buildSheet(scheme, media),
+    );
+  }
+
+  Widget _buildSheet(ColorScheme scheme, MediaQueryData media) {
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: ConstrainedBox(

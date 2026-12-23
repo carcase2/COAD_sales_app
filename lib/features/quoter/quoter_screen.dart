@@ -473,7 +473,7 @@ class _QuoterScreenState extends ConsumerState<QuoterScreen> {
                 'model_type': QuoterTypeStyle.label(_selectedType),
                 // JSON number로 전송되도록 숫자 타입 유지
                 'total_price': res.totalAmount,
-                'created_at': DateTime.now().toIso8601String(),
+                'created_at': DateTime.now().toUtc().toIso8601String(),
               })
               .catchError((e) => debugPrint('Logging failed: $e')),
         );

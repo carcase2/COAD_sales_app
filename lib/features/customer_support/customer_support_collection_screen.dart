@@ -79,15 +79,17 @@ class _CustomerSupportCollectionScreenState
       final month = seoulMonthRangeContaining(_toYmd(_focused));
       final today = todayYmdSeoul();
       final repo = ref.read(supportCallLogRepositoryProvider);
-      final loaded = await Future.wait([
-        repo.listScheduleEvents(fromYmd: month.$1, toYmdInclusive: month.$2),
-        repo.listDueScheduleEvents(todayYmd: today),
-      ]);
-      final monthRows = loaded[0];
-      final dueRows = loaded[1];
+      // 지난 미입금과 이 달을 한 번에 읽는다.
+      final rows = await repo.listScheduleEvents(
+        fromYmd: '2020-01-01',
+        toYmdInclusive: month.$2.compareTo(today) > 0 ? month.$2 : today,
+      );
       final byKey = <String, SupportScheduleEvent>{};
-      for (final e in [...dueRows, ...monthRows]) {
+      for (final e in rows) {
         if (e.kind != SupportScheduleKind.deposit) continue;
+        if (e.ymd.compareTo(today) > 0 && e.ymd.compareTo(month.$1) < 0) {
+          continue;
+        }
         byKey['${e.log.id}|${e.ymd}'] = e;
       }
       if (!mounted || gen != _loadGen) return;

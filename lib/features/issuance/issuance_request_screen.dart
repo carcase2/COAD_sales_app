@@ -66,10 +66,10 @@ class _IssuanceRequestScreenState extends ConsumerState<IssuanceRequestScreen> {
     });
   }
 
-  Future<void> _reloadIssuanceData() async {
+  Future<void> _reloadIssuanceData({bool overdue = true}) async {
     ref.invalidate(contractOpenCountProvider);
     invalidateIssuanceCore(ref);
-    ref.invalidate(overduePendingRowsProvider);
+    if (overdue) ref.invalidate(overduePendingRowsProvider);
     final contract = _contract ? _contractKey.currentState : null;
     await Future.wait<void>([
       if (contract != null) contract.reload(),
@@ -81,12 +81,16 @@ class _IssuanceRequestScreenState extends ConsumerState<IssuanceRequestScreen> {
     ]);
   }
 
-  Future<void> _refreshIssuanceData({bool showCompletionSnackBar = false}) {
+  /// [overdue] false — 시공완료 목록은 조회가 길어, 바뀔 일 없는 화면에서 돌아올 때는 두고 온다.
+  Future<void> _refreshIssuanceData({
+    bool showCompletionSnackBar = false,
+    bool overdue = true,
+  }) {
     return runIssuanceRefresh(
       context: context,
       onLoadingChanged: (loading) => setState(() => _refreshing = loading),
       showCompletionSnackBar: showCompletionSnackBar,
-      action: _reloadIssuanceData,
+      action: () => _reloadIssuanceData(overdue: overdue),
     );
   }
 
@@ -203,7 +207,7 @@ class _IssuanceRequestScreenState extends ConsumerState<IssuanceRequestScreen> {
       MaterialPageRoute(builder: (_) => const _CombinedTodayIssuedPage()),
     );
     if (!mounted) return;
-    await _refreshIssuanceData();
+    await _refreshIssuanceData(overdue: false);
   }
 
   Future<void> _openOverdueInstallPage() async {

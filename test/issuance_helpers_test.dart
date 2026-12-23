@@ -35,4 +35,16 @@ void main() {
     );
     expect(ymd, '2026-06-18');
   });
+
+  test('createdAtText는 서울 날짜로 보여 준다', () {
+    // UTC 16시 = 서울 다음 날 01시
+    final row = _row(
+      master: const {'id': '1', 'created_at': '2026-06-17T16:00:00Z'},
+    );
+    expect(row.createdAtText, '2026-06-18');
+    expect(
+      _row(master: const {'id': '1'}).createdAtText,
+      '날짜 없음',
+    );
+  });
 }

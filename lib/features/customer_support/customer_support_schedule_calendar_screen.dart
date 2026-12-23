@@ -256,6 +256,16 @@ class _CustomerSupportScheduleCalendarScreenState
             description: raw,
             sentYmd: sentYmd,
           );
+      if (!mounted) return;
+      // 견적서 쪽 발송일이 남아 있으면 목록에서 다시 발송완료로 바뀐다.
+      final user = ref.read(authControllerProvider);
+      await ref
+          .read(supportAsQuoteRepositoryProvider)
+          .syncSentForCallLog(
+            event.log.id,
+            sentYmd: sentYmd,
+            editorName: user?.name ?? user?.id,
+          );
       if (mounted) await _loadMonth();
     } catch (e) {
       if (!mounted) return;

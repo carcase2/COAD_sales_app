@@ -434,4 +434,36 @@ void main() {
     expect(multi.slotMap['2026-06-10'], isNot(2));
     expect(multi.slotMap.length, 3);
   });
+
+  test('저장할 칸: 둘째 팀부터 더하고 중복은 한 번만', () {
+    expect(
+      scheduleSlotRows(
+        {'2026-12-01': 0, '2026-12-02': 0},
+        {
+          '2026-12-01': [0, 3],
+          '2026-12-02': [0, 0],
+        },
+      ),
+      [
+        (date: '2026-12-01', slot: 0),
+        (date: '2026-12-02', slot: 0),
+        (date: '2026-12-01', slot: 3),
+      ],
+    );
+  });
+
+  test('일정 수정: 그대로인 칸은 두고 새 칸만 넣고 안 쓰는 칸만 지운다', () {
+    final change = diffScheduleSlotRows(
+      current: [
+        (date: '2026-12-01', slot: 0),
+        (date: '2026-12-01', slot: 1),
+        (date: '2026-12-02', slot: 0),
+      ],
+      next: [(date: '2026-12-02', slot: 0), (date: '2026-12-03', slot: 0)],
+    );
+    expect(change.add, [(date: '2026-12-03', slot: 0)]);
+    expect(change.removeByDate, {
+      '2026-12-01': [0, 1],
+    });
+  });
 }

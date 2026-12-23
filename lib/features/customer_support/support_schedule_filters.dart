@@ -3,18 +3,20 @@ import 'package:coad_customer_calls/data/support_call_log_repository.dart';
 /// 홈 고객지원 달력: 방문예정 / 수금예정.
 enum SupportHomeCalendarKind { visit, deposit }
 
+/// 그날 방문 기록을 이미 남긴 일정. 미완료·재방문으로 적었어도 지난 방문이 아니다.
+/// 같은 날 다시 가기로 한 일정은 아직 남은 것으로 본다.
+bool supportVisitAlreadyRecorded(SupportScheduleEvent e) {
+  final report = e.visitReport;
+  if (report == null || report.visitYmd.trim() != e.ymd.trim()) return false;
+  return report.completed || (report.nextVisitYmd ?? '').trim() != e.ymd.trim();
+}
+
 bool isSupportVisitEventOpen(SupportScheduleEvent e) {
   if (e.kind != SupportScheduleKind.visit) return false;
   if (e.log.serviceStatusId == kSupportStatusCompleted) return false;
   final cap = (e.caption ?? '').trim();
   if (cap == '방문완료' || cap.startsWith('방문완료')) return false;
-  final report = e.visitReport;
-  if (report != null &&
-      report.completed &&
-      report.visitYmd.trim() == e.ymd.trim()) {
-    return false;
-  }
-  return true;
+  return !supportVisitAlreadyRecorded(e);
 }
 
 bool isSupportDepositEventOpen(SupportScheduleEvent e) {

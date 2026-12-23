@@ -173,7 +173,8 @@ class _CustomerSupportIntakeScreenState
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _scheduleNameLookup(_nameCtrl.text);
+      // 수정할 때는 명함 값이 적힌 연락처를 덮어쓰지 않게 한다.
+      if (!_isEdit) _scheduleNameLookup(_nameCtrl.text);
       _schedulePhoneLookup(_phoneCtrl.text);
     });
     widget.unsavedRegistry?.register(

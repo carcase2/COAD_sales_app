@@ -76,10 +76,28 @@ class ShutterEstimatorLogBundle {
 class ShutterRepository {
   final SupabaseClient _client = Supabase.instance.client;
 
-  Future<List<Map<String, dynamic>>> fetchGridPrices() async {
-    final res = await _client.from('shutter_unit_price_grid').select();
-    return List<Map<String, dynamic>>.from(res);
+  static const int _pageSize = 1000;
+
+  /// 서버가 한 번에 1,000행만 주므로 끝까지 나눠 받는다.
+  Future<List<Map<String, dynamic>>> _fetchAllPages(
+    Future<List<Map<String, dynamic>>> Function(int from, int to) fetchPage,
+  ) async {
+    final rows = <Map<String, dynamic>>[];
+    while (true) {
+      final page = await fetchPage(rows.length, rows.length + _pageSize - 1);
+      rows.addAll(page);
+      if (page.length < _pageSize) return rows;
+    }
   }
+
+  /// 격자는 1,000칸이 넘어 한 번에 받으면 일부 규격 단가가 빠진다.
+  Future<List<Map<String, dynamic>>> fetchGridPrices() => _fetchAllPages(
+    (from, to) async => await _client
+        .from('shutter_unit_price_grid')
+        .select()
+        .order('id')
+        .range(from, to),
+  );
 
   Future<List<Map<String, dynamic>>> fetchUnitPrices() async {
     final res = await _client.from('shutter_unit_prices').select();
@@ -109,24 +127,34 @@ class ShutterRepository {
     if (sinceIso != null) {
       historyQuery = historyQuery.gte('created_at', sinceIso);
     }
-    final historyRes = await historyQuery
-        .order('created_at', ascending: false)
-        .limit(capped);
-
-    var statsQuery = _client
-        .from('shutter_estimator_log')
-        .select('user_id, user_name, total_price');
-    if (sinceIso != null) {
-      statsQuery = statsQuery.gte('created_at', sinceIso);
+    Future<List<Map<String, dynamic>>> statsPage(int from, int to) async {
+      var statsQuery = _client
+          .from('shutter_estimator_log')
+          .select('user_id, user_name, total_price');
+      if (sinceIso != null) {
+        statsQuery = statsQuery.gte('created_at', sinceIso);
+      }
+      // 보는 동안 새 기록이 들어와도 앞쪽이 밀리지 않게 오래된 것부터.
+      return await statsQuery.order('created_at').order('id').range(from, to);
     }
-    final statsRes = await statsQuery;
 
-    final history = List<Map<String, dynamic>>.from(historyRes)
+    final loaded = await Future.wait<List<Map<String, dynamic>>>([
+      Future(
+        () async => await historyQuery
+            .order('created_at', ascending: false)
+            .limit(capped),
+      ),
+      _fetchAllPages(statsPage),
+    ]);
+    final historyRes = loaded[0];
+    final statsRes = loaded[1];
+
+    final history = historyRes
         .map(ShutterEstimatorLogEntry.fromJson)
         .toList();
 
     final byUserMap = <String, ShutterEstimatorUserStat>{};
-    for (final row in List<Map<String, dynamic>>.from(statsRes)) {
+    for (final row in statsRes) {
       final uid = '${row['user_id'] ?? ''}';
       if (uid.isEmpty) continue;
       final name = '${row['user_name'] ?? ''}';
@@ -154,7 +182,7 @@ class ShutterRepository {
 
     return ShutterEstimatorLogBundle(
       history: history,
-      totalCount: List<Map<String, dynamic>>.from(statsRes).length,
+      totalCount: statsRes.length,
       byUser: byUser,
     );
   }

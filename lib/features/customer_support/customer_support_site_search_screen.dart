@@ -11,7 +11,6 @@ import 'package:coad_customer_calls/features/customer_support/customer_support_f
 import 'package:coad_customer_calls/features/customer_support/customer_support_reception_list_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_widgets.dart';
 import 'package:coad_customer_calls/features/customer_support/support_quote_document.dart';
-import 'package:coad_customer_calls/features/customer_support/support_quote_export.dart';
 import 'package:coad_customer_calls/features/customer_support/support_quote_writer_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/support_site_index.dart';
 import 'package:coad_customer_calls/features/sales_calls/master_data_provider.dart';
@@ -547,18 +546,13 @@ class _CustomerSupportSiteDetailScreenState
                     title: Text(supportQuoteHistoryLine(q)),
                     onTap: () async {
                       Navigator.pop(ctx);
-                      final action = await showSupportQuoteExportSheet(
-                        context,
+                      await runSupportQuoteSendFlow(
+                        this.context,
+                        ref,
                         doc: q,
+                        site: site,
                       );
-                      if (!context.mounted) return;
-                      if (action == SupportQuoteViewAction.edit) {
-                        await pushSupportQuoteEditor(
-                          context,
-                          existing: q,
-                          site: site,
-                        );
-                      }
+                      if (mounted) await _loadQuotes();
                     },
                   ),
               ],

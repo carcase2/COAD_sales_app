@@ -305,7 +305,9 @@ class SizeQuoteLine {
 
   int get amount {
     final p = unitPrice ?? 0;
-    return p <= 0 ? 0 : p * qty;
+    // 「나머지 맞추기」로 넣은 금액 조정 줄만 깎는 금액(음수)이 될 수 있다.
+    if (p < 0 && !sizeQuoteLineIsFit(this)) return 0;
+    return p * qty;
   }
 
   Map<String, dynamic> toJson() => {
@@ -597,7 +599,7 @@ class SizeQuoteDocument {
     var sum = 0;
     var seenProduct = false;
     for (final line in lines) {
-      if (_isFitLine(line)) continue;
+      if (sizeQuoteLineIsFit(line)) continue;
       if (sizeQuoteLineIsDetailPart(line)) continue;
       if (line.isProduct) {
         final qty = line.qty <= 0 ? 1 : line.qty;
@@ -1110,7 +1112,8 @@ int sizeQuoteAdjustmentForTarget({
   return targetTotal + off - listTotalWithoutFit;
 }
 
-bool _isFitLine(SizeQuoteLine line) =>
+/// 「나머지 맞추기」가 넣은 금액 조정 줄.
+bool sizeQuoteLineIsFit(SizeQuoteLine line) =>
     line.kind == kSizeQuoteKindOther &&
     (line.name.trim() == kSizeQuoteFitLineName || line.note.trim() == 'fit');
 
@@ -1129,7 +1132,7 @@ bool sizeQuoteLinesAreDetail(Iterable<SizeQuoteLine> lines) =>
     lines.any((e) => e.detailRole == kSizeQuoteDetailBody);
 
 bool sizeQuoteLineIsExtra(SizeQuoteLine line) =>
-    !line.isProduct && !sizeQuoteLineIsDetail(line) && !_isFitLine(line);
+    !line.isProduct && !sizeQuoteLineIsDetail(line) && !sizeQuoteLineIsFit(line);
 
 bool sizeQuoteLineShowsOnPaper(SizeQuoteLine line) {
   if (sizeQuoteLineIsDetail(line) && line.amount <= 0) return false;
@@ -1466,7 +1469,7 @@ String sizeQuoteSizeListLabel(SizeQuoteDocument doc) {
 }
 
 List<SizeQuoteLine> sizeQuoteLinesWithoutFit(List<SizeQuoteLine> lines) =>
-    lines.where((e) => !_isFitLine(e)).toList();
+    lines.where((e) => !sizeQuoteLineIsFit(e)).toList();
 
 /// 목표 총액에 맞추기 위해 기타 「금액 조정」 라인을 넣거나 고친다.
 SizeQuoteDocument sizeQuoteFitToTarget(SizeQuoteDocument doc, int targetTotal) {

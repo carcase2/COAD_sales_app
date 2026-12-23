@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/data/size_quote_repository.dart';
 import 'package:coad_customer_calls/features/unit_price/size_quote_document.dart';
@@ -552,15 +551,23 @@ class _SizeQuoteExportSheetState extends ConsumerState<_SizeQuoteExportSheet> {
   }
 
   Future<void> _markSentAndClose({required bool sent}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
-      final stored = await _repo.upsert(
-        sent
-            ? _doc.copyWith(sentYmd: todayYmdSeoul())
-            : _doc.copyWith(clearSentYmd: true),
+      final stored = await _repo.setSent(
+        _doc,
+        sent: sent,
         editorName: _editorName,
       );
       if (mounted) setState(() => _doc = stored);
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+      return;
+    }
     if (!mounted) return;
     Navigator.of(
       context,

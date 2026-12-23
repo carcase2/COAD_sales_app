@@ -115,6 +115,11 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
   bool _mineOnlyFilter = false;
   int _loadGeneration = 0;
 
+  /// 보여 줄 것이 없을 때 다음 페이지를 스스로 더 찾아본 횟수.
+  int _autoLoadPages = 0;
+  bool _autoLoadFailed = false;
+  static const int _maxAutoLoadPages = 10;
+
   List<SalesCall>? _memoItems;
   String? _memoAssignee;
   String? _memoSearch;
@@ -132,8 +137,25 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
     if (widget.onAssigneeChanged != null) {
       widget.onAssigneeChanged!(assignee);
     } else {
+      _autoLoadPages = 0;
       setState(() => _selectedAssignee = assignee);
     }
+  }
+
+  /// 받은 페이지에 해당 건이 없어도 뒤 페이지에 있을 수 있다 — 없다고 하기 전에 더 찾는다.
+  bool _shouldAutoLoadMore() =>
+      _hasMore &&
+      !_autoLoadFailed &&
+      _autoLoadPages < _maxAutoLoadPages &&
+      _debouncedSearchQuery.isEmpty;
+
+  Widget _buildAutoLoading() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isLoadingMore || !_shouldAutoLoadMore()) return;
+      _autoLoadPages++;
+      unawaited(_loadMore());
+    });
+    return const AppLoading(message: '목록을 불러오는 중…');
   }
 
   void _scrollActiveAssigneeChipIntoView(List<String> sortedAssignees) {
@@ -375,6 +397,11 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
         return isFollowOverdue(c.followCalendarDateKey, todayYmdSeoul());
       case ListQueryMode.openSites:
         return !isClosedForFollow(c.statusId);
+      case ListQueryMode.incomplete:
+      case ListQueryMode.pendingUncalled:
+        return c.isMissed;
+      case ListQueryMode.completedToday:
+        return !c.isMissed;
       default:
         return true;
     }
@@ -392,8 +419,28 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
           _items = next;
         }
       } else {
-        _items = _items.where((c) => c.id != updated.id).toList();
+        _dropItem(
+          updated.id,
+          // 오늘 완료는 서버가 아니라 앱에서 거르므로 서버 순번은 그대로다.
+          leftServerList: widget.mode != ListQueryMode.completedToday,
+        );
       }
+      _clearListMemo();
+    });
+  }
+
+  /// 목록에서 빠진 만큼 다음 요청 위치도 당긴다 — 안 그러면 더 불러올 때 한 건씩 건너뛴다.
+  void _dropItem(String id, {required bool leftServerList}) {
+    final before = _items.length;
+    _items = _items.where((c) => c.id != id).toList();
+    if (leftServerList && _items.length < before && _nextOffset > 0) {
+      _nextOffset--;
+    }
+  }
+
+  void _removeDeleted(String id) {
+    setState(() {
+      _dropItem(id, leftServerList: true);
       _clearListMemo();
     });
   }
@@ -413,6 +460,8 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
   /// 캐시를 먼저 보여주고 서버 1페이지를 가져오는 핵심 로직.
   Future<void> _loadWithCache() async {
     final generation = ++_loadGeneration;
+    _autoLoadPages = 0;
+    _autoLoadFailed = false;
     final repo = ref.read(salesCallsRepositoryProvider);
 
     // 1. 로컬 캐시 먼저 로드 (즉시 응답)
@@ -522,7 +571,10 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
       });
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;
-      setState(() => _isLoadingMore = false);
+      setState(() {
+        _isLoadingMore = false;
+        _autoLoadFailed = true;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('추가 목록을 불러오지 못했습니다: ${koreanErrorMessage(e)}')),
       );
@@ -903,6 +955,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
         ref.watch(tempManagerOverridesProvider.select((v) => v.valueOrNull)) ??
         const [];
     if (items.isEmpty) {
+      if (_shouldAutoLoadMore()) return _buildAutoLoading();
       final emptyMessage = switch (widget.mode) {
         ListQueryMode.incomplete ||
         ListQueryMode.pendingUncalled => '처리할 미통화가 없습니다.',
@@ -928,6 +981,10 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
     final assigneeById = listData.assigneeById;
     final activeAssignee = _activeAssignee;
     final scheme = Theme.of(context).colorScheme;
+
+    if (filteredItems.isEmpty && _shouldAutoLoadMore()) {
+      return _buildAutoLoading();
+    }
 
     // 전달받은/자동 선택 담당자가 현재 목록에 없으면 빈 결과가 되므로 '전체'로 보정
     if (!_sharedAssigneeFilter && !sortedAssignees.contains(activeAssignee)) {
@@ -1204,12 +1261,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                               result,
                               SalesCallDetailScreen.deleted,
                             )) {
-                              setState(() {
-                                _items = _items
-                                    .where((item) => item.id != c.id)
-                                    .toList();
-                                _clearListMemo();
-                              });
+                              _removeDeleted(c.id);
                             } else if (result is SalesCall) {
                               _applyDetailReturn(result);
                             } else {
@@ -1463,12 +1515,7 @@ class _SalesCallListScreenState extends ConsumerState<SalesCallListScreen> {
                                               result,
                                               SalesCallDetailScreen.deleted,
                                             )) {
-                                              setState(() {
-                                                _items = _items
-                                                    .where((item) => item.id != c.id)
-                                                    .toList();
-                                                _clearListMemo();
-                                              });
+                                              _removeDeleted(c.id);
                                             } else if (result is SalesCall) {
                                               _applyDetailReturn(result);
                                             } else {

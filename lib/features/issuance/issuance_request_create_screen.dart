@@ -76,6 +76,12 @@ class _IssuanceRequestCreateScreenState
   List<IssuanceRequestRow> _recentSites = [];
   bool _recentSitesLoading = false;
   String _recentSiteQuery = '';
+  int _recentSiteSeq = 0;
+
+  /// 저장이 중간에 끊겼을 때 이미 등록된 단계 — 다시 저장해도 같은 요청이 두 번 들어가지 않게.
+  /// 키에 입력 내용이 들어 있어, 내용을 고치면 새 요청으로 본다.
+  final Map<String, String> _savedMasterIds = {};
+  final Map<String, IssuanceCreateResult> _savedResults = {};
 
   // Performance bond — 계약이행·선급금은 같이 요청 가능, 하자이행은 단독.
   static const _bondTypeOrder = ['계약이행', '선급금', '하자이행'];
@@ -161,28 +167,38 @@ class _IssuanceRequestCreateScreenState
     final user = ref.read(authControllerProvider);
     if (user == null) return;
     final q = query.trim();
+    final domain = _domain;
+    final seq = ++_recentSiteSeq;
     setState(() {
       _recentSitesLoading = true;
       _recentSiteQuery = q;
     });
     try {
+      // 글자를 칠 때마다 1년치를 다시 받지 않도록 이미 받은 목록에서 찾는다.
+      final rows = await ref.read(issuanceAllRowsProvider(domain).future);
+      if (!mounted || seq != _recentSiteSeq) return;
       final found = await ref
           .read(issuanceRequestServiceProvider)
           .searchOwnRecentMasters(
-            domain: _domain,
+            domain: domain,
             userName: user.name,
             userId: user.id,
             query: q,
             limit: 12,
+            rows: rows,
           );
-      if (!mounted || _recentSiteQuery != q) return;
+      if (!mounted || seq != _recentSiteSeq) return;
       setState(() {
         _recentSites = found;
         _recentSitesLoading = false;
       });
     } catch (_) {
-      if (!mounted || _recentSiteQuery != q) return;
-      setState(() => _recentSitesLoading = false);
+      if (!mounted || seq != _recentSiteSeq) return;
+      ref.invalidate(issuanceAllRowsProvider(domain));
+      setState(() {
+        _recentSites = [];
+        _recentSitesLoading = false;
+      });
     }
   }
 
@@ -283,10 +299,7 @@ class _IssuanceRequestCreateScreenState
                     itemBuilder: (context, index) {
                       final row = _recentSites[index];
                       final scheme = Theme.of(context).colorScheme;
-                      final dt = row.createdAt;
-                      final dateLabel = dt.millisecondsSinceEpoch == 0
-                          ? '날짜 없음'
-                          : '${dt.year}.${dt.month.toString().padLeft(2, '0')}.${dt.day.toString().padLeft(2, '0')}';
+                      final dateLabel = row.createdAtText.replaceAll('-', '.');
                       return SizedBox(
                         width: cardW,
                         child: Material(
@@ -940,6 +953,22 @@ class _IssuanceRequestCreateScreenState
       return;
     }
 
+    // 지사 목록을 못 받았으면 고를 수 없으니 저장 전에 다시 받아 본다.
+    if (_domain == IssuanceDomain.taxInvoice &&
+        _branchOptions.isEmpty &&
+        (_taxBranch ?? '').trim().isEmpty) {
+      await _loadBranches();
+      if (!mounted) return;
+      if (_branchOptions.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('지사 목록을 불러오지 못했습니다. 연결을 확인하고 다시 저장해 주세요.'),
+          ),
+        );
+        return;
+      }
+    }
+
     final validationError = await _validateCurrentForm();
     if (!mounted) return;
     if (validationError != null) {
@@ -979,25 +1008,22 @@ class _IssuanceRequestCreateScreenState
         results = await _submitBonds(userName);
       }
       if (!mounted) return;
-      final prefs = ref.read(appDependenciesProvider).prefs;
-      for (final result in results) {
-        await NotificationService.markIssuanceRequestSeen(
-          prefs: prefs,
-          domain: result.domain,
-          masterId: result.masterId,
-          issueId: result.issueId,
-        );
+      // 여기부터는 이미 등록된 뒤 — 실패해도 저장 실패로 보이면 안 된다(다시 눌러 중복 등록).
+      try {
+        final prefs = ref.read(appDependenciesProvider).prefs;
+        for (final result in results) {
+          await NotificationService.markIssuanceRequestSeen(
+            prefs: prefs,
+            domain: result.domain,
+            masterId: result.masterId,
+            issueId: result.issueId,
+          );
+        }
+      } catch (e) {
+        debugPrint('발급요청 읽음 표시 실패: $e');
       }
-      invalidateIssuanceCore(ref);
-      await Future.wait([
-        ref.read(
-          issuancePendingCountProvider(IssuanceDomain.taxInvoice).future,
-        ),
-        ref.read(
-          issuancePendingCountProvider(IssuanceDomain.performanceBond).future,
-        ),
-      ]);
       if (!mounted) return;
+      invalidateIssuanceCore(ref);
       final first = results.first;
       Navigator.of(context).pop(first);
       final snackName = results.length == 1
@@ -1012,13 +1038,58 @@ class _IssuanceRequestCreateScreenState
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(issuanceUserErrorMessage(e))));
+      final partlySaved = _savedMasterIds.isNotEmpty;
+      if (partlySaved) invalidateIssuanceCore(ref);
+      final message = issuanceUserErrorMessage(e);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            partlySaved
+                ? '$message\n일부만 등록되었습니다. 그대로 다시 저장하면 남은 것만 등록합니다.'
+                : message,
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
+
+  String _filesKey(List<PlatformFile> files) =>
+      files.map((f) => f.path ?? f.name).join('|');
+
+  String _taxSaveKey() => jsonEncode([
+    'tax',
+    _taxCustomerName.text.trim(),
+    _taxRegistrationNumber.text.trim(),
+    _taxIssueDate.text.trim(),
+    _taxTotalAmount.text.trim(),
+    _taxItemType,
+    _taxItemName.text.trim(),
+    _taxEmail.text.trim(),
+    _taxPercentage,
+    _taxMesRegistered,
+    _taxUrgent,
+    _taxBranch,
+    _taxReusedBizUrl,
+    _filesKey(_taxBizFiles),
+  ]);
+
+  String _bondSaveKey(String type) => jsonEncode([
+    'bond',
+    type,
+    _bondTerms[type]!.rate.text.trim(),
+    _bondTerms[type]!.period.text.trim(),
+    _bondCompanyName.text.trim(),
+    _bondEmail.text.trim(),
+    _bondContractAmount.text.trim(),
+    _bondContractDate.text.trim(),
+    _bondConstructionEndDate.text.trim(),
+    _bondRequestDeadline.text.trim(),
+    _bondReusedBizUrls,
+    _filesKey(_bondBizFiles),
+    _filesKey(_bondContractFiles),
+  ]);
 
   Future<IssuanceCreateResult> _submitTax(String userName) async {
     if (!_taxFormKey.currentState!.validate()) {
@@ -1037,6 +1108,63 @@ class _IssuanceRequestCreateScreenState
     if (totalAmount <= 0) throw Exception('총액을 올바르게 입력해주세요.');
     final taxAmount = totalAmount ~/ 11;
     final supplyAmount = totalAmount - taxAmount;
+    final saveKey = _taxSaveKey();
+    var masterId = _savedMasterIds[saveKey];
+    if (masterId == null) {
+      masterId = await _insertTaxMaster(
+        userName: userName,
+        totalAmount: totalAmount,
+        supplyAmount: supplyAmount,
+        taxAmount: taxAmount,
+      );
+      _savedMasterIds[saveKey] = masterId;
+    }
+
+    String? issueId;
+    if (_taxUrgent) {
+      final invoiceId = masterId;
+      final orderRows = await _client
+          .from('tax_invoice_issues')
+          .select('issue_order')
+          .eq('tax_invoice_id', invoiceId)
+          .order('issue_order', ascending: false)
+          .limit(1);
+      final currentMax = (orderRows.isNotEmpty)
+          ? (orderRows.first['issue_order'] as num?)?.toInt() ?? 0
+          : 0;
+      final issueInserted = await _client
+          .from('tax_invoice_issues')
+          .insert({
+            'tax_invoice_id': invoiceId,
+            'issue_date': _taxIssueDateOnly(),
+            'issued_by': userName,
+            'percentage': _taxPercentage,
+            'issued_supply_amount': supplyAmount,
+            'issued_tax_amount': taxAmount,
+            'issued_total_amount': totalAmount,
+            'invoice_image_url': null,
+            'issue_order': currentMax + 1,
+            'is_urgent': true,
+          })
+          .select('id')
+          .single();
+      issueId = issueInserted['id']?.toString();
+    }
+
+    return IssuanceCreateResult(
+      domain: IssuanceDomain.taxInvoice,
+      masterId: masterId,
+      issueId: issueId,
+      displayName: _taxCustomerName.text.trim(),
+    );
+  }
+
+  Future<String> _insertTaxMaster({
+    required String userName,
+    required int totalAmount,
+    required int supplyAmount,
+    required int taxAmount,
+  }) async {
     final invoiceNumber = _generateTaxInvoiceNumber();
     // MES 에 등록된 곳은 사업자등록증이 MES 에 있으므로 첨부 없이 보낼 수 있다 (null 저장).
     final String? imageValue;
@@ -1082,43 +1210,7 @@ class _IssuanceRequestCreateScreenState
         .select('id')
         .single();
 
-    String? issueId;
-    if (_taxUrgent) {
-      final invoiceId = inserted['id'];
-      final orderRows = await _client
-          .from('tax_invoice_issues')
-          .select('issue_order')
-          .eq('tax_invoice_id', invoiceId)
-          .order('issue_order', ascending: false)
-          .limit(1);
-      final currentMax = (orderRows.isNotEmpty)
-          ? (orderRows.first['issue_order'] as num?)?.toInt() ?? 0
-          : 0;
-      final issueInserted = await _client
-          .from('tax_invoice_issues')
-          .insert({
-            'tax_invoice_id': invoiceId,
-            'issue_date': _taxIssueDateOnly(),
-            'issued_by': userName,
-            'percentage': _taxPercentage,
-            'issued_supply_amount': supplyAmount,
-            'issued_tax_amount': taxAmount,
-            'issued_total_amount': totalAmount,
-            'invoice_image_url': null,
-            'issue_order': currentMax + 1,
-            'is_urgent': true,
-          })
-          .select('id')
-          .single();
-      issueId = issueInserted['id']?.toString();
-    }
-
-    return IssuanceCreateResult(
-      domain: IssuanceDomain.taxInvoice,
-      masterId: inserted['id'].toString(),
-      issueId: issueId,
-      displayName: _taxCustomerName.text.trim(),
-    );
+    return inserted['id'].toString();
   }
 
   Future<List<IssuanceCreateResult>> _submitBonds(String userName) async {
@@ -1165,16 +1257,17 @@ class _IssuanceRequestCreateScreenState
     final company = _bondCompanyName.text.trim();
     final results = <IssuanceCreateResult>[];
     for (final type in _selectedBondTypes) {
-      results.add(
-        await _insertOneBond(
-          userName: userName,
-          type: type,
-          company: company,
-          contractAmount: contractAmount,
-          businessUrls: businessUrls,
-          contractUrls: contractUrls,
-        ),
+      final saveKey = _bondSaveKey(type);
+      final result = _savedResults[saveKey] ??= await _insertOneBond(
+        userName: userName,
+        type: type,
+        company: company,
+        contractAmount: contractAmount,
+        businessUrls: businessUrls,
+        contractUrls: contractUrls,
+        saveKey: saveKey,
       );
+      results.add(result);
     }
     return results;
   }
@@ -1186,41 +1279,47 @@ class _IssuanceRequestCreateScreenState
     required int contractAmount,
     required List<String> businessUrls,
     required List<String> contractUrls,
+    required String saveKey,
   }) async {
     final terms = _bondTerms[type]!;
     final guaranteeRate = double.tryParse(terms.rate.text.trim()) ?? 0;
     final guaranteePeriod = _parseGuaranteePeriodValue(
       terms.period.text.trim(),
     );
-    final bondNumber = await _generateBondNumber();
+    var masterId = _savedMasterIds[saveKey];
+    if (masterId == null) {
+      final bondNumber = await _generateBondNumber();
 
-    final inserted = await _client
-        .from('performance_bonds')
-        .insert({
-          'bond_number': bondNumber,
-          'bond_type': type,
-          'company_name': company,
-          'contract_amount': contractAmount,
-          'guarantee_rate': guaranteeRate,
-          'guarantee_period': guaranteePeriod,
-          'contract_date': _bondContractDate.text.trim(),
-          if (_bondRequestDeadline.text.trim().isNotEmpty)
-            'request_deadline': _bondRequestDeadline.text.trim(),
-          'status': 'pending',
-          'created_by': userName,
-          'requester': userName,
-          'requester_date': DateTime.now().toIso8601String(),
-          if (_bondEmail.text.trim().isNotEmpty)
-            'email': _bondEmail.text.trim(),
-          'bond_image_url': null,
-        })
-        .select('id')
-        .single();
+      final inserted = await _client
+          .from('performance_bonds')
+          .insert({
+            'bond_number': bondNumber,
+            'bond_type': type,
+            'company_name': company,
+            'contract_amount': contractAmount,
+            'guarantee_rate': guaranteeRate,
+            'guarantee_period': guaranteePeriod,
+            'contract_date': _bondContractDate.text.trim(),
+            if (_bondRequestDeadline.text.trim().isNotEmpty)
+              'request_deadline': _bondRequestDeadline.text.trim(),
+            'status': 'pending',
+            'created_by': userName,
+            'requester': userName,
+            'requester_date': DateTime.now().toIso8601String(),
+            if (_bondEmail.text.trim().isNotEmpty)
+              'email': _bondEmail.text.trim(),
+            'bond_image_url': null,
+          })
+          .select('id')
+          .single();
+      masterId = inserted['id'].toString();
+      _savedMasterIds[saveKey] = masterId;
+    }
 
     final issueInserted = await _client
         .from('performance_bond_issues')
         .insert({
-          'performance_bond_id': inserted['id'],
+          'performance_bond_id': masterId,
           'request_image_url': jsonEncode({
             'business': businessUrls,
             'contract': contractUrls,
@@ -1237,7 +1336,7 @@ class _IssuanceRequestCreateScreenState
 
     return IssuanceCreateResult(
       domain: IssuanceDomain.performanceBond,
-      masterId: inserted['id'].toString(),
+      masterId: masterId,
       issueId: issueInserted['id']?.toString(),
       displayName: company.isNotEmpty ? company : type,
     );

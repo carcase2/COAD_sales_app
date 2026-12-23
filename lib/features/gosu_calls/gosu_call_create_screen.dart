@@ -136,18 +136,8 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
 
   void _onPhoneChanged(String value) {
     final digits = value.replaceAll(RegExp(r'\D'), '');
-    String formatted;
-    if (digits.length <= 3) {
-      formatted = digits;
-    } else if (digits.length <= 7) {
-      formatted = '${digits.substring(0, 3)}-${digits.substring(3)}';
-    } else if (digits.length <= 11) {
-      formatted =
-          '${digits.substring(0, 3)}-${digits.substring(3, 7)}-${digits.substring(7)}';
-    } else {
-      formatted =
-          '${digits.substring(0, 3)}-${digits.substring(3, 7)}-${digits.substring(7, 11)}';
-    }
+    // 02·031 등 유선 번호도 바르게 나눠야 기존 고객을 찾는다.
+    final formatted = formatKoreanPhoneHyphenated(digits);
     if (formatted != value) {
       _phoneCtrl.value = TextEditingValue(
         text: formatted,

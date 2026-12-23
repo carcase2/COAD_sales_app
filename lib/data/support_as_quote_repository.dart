@@ -391,6 +391,35 @@ class SupportAsQuoteRepository {
     }
   }
 
+  /// 접수 쪽에서 발송 여부를 바꿨을 때 연결된 견적서도 맞춘다.
+  /// 되돌릴 때는 모두 미발송으로, 발송은 견적서가 하나뿐일 때만 표시한다.
+  Future<void> syncSentForCallLog(
+    String callLogId, {
+    String? sentYmd,
+    String? editorName,
+  }) async {
+    final logId = callLogId.trim();
+    if (logId.isEmpty) return;
+    final List<SupportQuoteDocument> docs;
+    try {
+      final res = await _client
+          .from('support_as_quotes')
+          .select()
+          .eq('call_log_id', logId);
+      docs = List<Map<String, dynamic>>.from(res).map(_fromRow).toList();
+    } catch (e) {
+      throw ApiException('견적서 발송 여부를 저장하지 못했습니다. $e');
+    }
+    final day = (sentYmd ?? '').trim();
+    if (day.isEmpty) {
+      for (final doc in docs.where((e) => e.isSent)) {
+        await upsert(doc.copyWith(clearSentYmd: true), editorName: editorName);
+      }
+    } else if (docs.length == 1 && !docs.first.isSent) {
+      await upsert(docs.first.copyWith(sentYmd: day), editorName: editorName);
+    }
+  }
+
   Future<void> delete(String id) async {
     try {
       await _client.from('support_as_quotes').delete().eq('id', id);

@@ -919,6 +919,7 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
   /// 연 순간의 내용. 닫을 때 이것과 다르면 임시저장을 묻는다.
   String _openingSignature = '';
   bool _leaving = false;
+  bool _saving = false;
 
   SizeQuoteRepository get _repo => ref.read(sizeQuoteRepositoryProvider);
 
@@ -1576,6 +1577,7 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
   }
 
   Future<void> _save({bool send = false}) async {
+    if (_saving) return;
     _commitPendingTarget();
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
@@ -1584,8 +1586,10 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
       ).showSnackBar(const SnackBar(content: Text('고객명을 입력해 주세요.')));
       return;
     }
+    setState(() => _saving = true);
     try {
       final staff = _staffName();
+      final savedSignature = _signature();
       final stored = await _repo.upsert(
         _draft(userName: staff),
         editorName: staff,
@@ -1601,15 +1605,29 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
       }
       final action = await showSizeQuoteExportSheet(context, doc: stored);
       if (!mounted) return;
-      if (action == SizeQuoteViewAction.edit) return;
+      if (action == SizeQuoteViewAction.edit) {
+        // 이어서 고친 내용도 닫을 때 묻고, 저장된 번호로 다시 저장되게 한다.
+        setState(() {
+          _leaving = false;
+          _openingSignature = savedSignature;
+          _quoteNo = stored.quoteNo;
+          _quoteNoAuto = false;
+        });
+        return;
+      }
       Navigator.of(
         context,
       ).pop(SizeQuoteEditorResult(stored, openExport: true));
     } catch (e) {
       if (!mounted) return;
+      // 저장 뒤 보내기 창에서 실패해도 버튼이 잠긴 채 남지 않게.
+      _leaving = false;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(koreanErrorMessage(e))));
+    } finally {
+      // 저장하고 닫히는 동안에는 잠가 둔다 — 두 번 눌러 뒤 화면까지 닫히지 않게.
+      if (mounted && !_leaving) setState(() => _saving = false);
     }
   }
 
@@ -2541,7 +2559,7 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       minimumSize: const Size(96, 56),
                     ),
-                    onPressed: () => unawaited(_save()),
+                    onPressed: _saving ? null : () => unawaited(_save()),
                     icon: const Icon(Icons.save_outlined),
                     label: const Text('저장', maxLines: 1, softWrap: false),
                   ),
@@ -2551,7 +2569,9 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(56),
                       ),
-                      onPressed: () => unawaited(_save(send: true)),
+                      onPressed: _saving
+                          ? null
+                          : () => unawaited(_save(send: true)),
                       icon: const Icon(Icons.ios_share_rounded),
                       label: const FittedBox(
                         fit: BoxFit.scaleDown,
@@ -2685,7 +2705,7 @@ class _SizeQuoteEditorPageState extends ConsumerState<SizeQuoteEditorPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        line.amount <= 0 ? '-' : '${_won.format(line.amount)}원',
+                        line.amount == 0 ? '-' : '${_won.format(line.amount)}원',
                         style: const TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w900,
@@ -3501,6 +3521,12 @@ class _SizeQuoteLineSheetState extends State<_SizeQuoteLineSheet> {
     super.dispose();
   }
 
+  /// 깎는 금액 조정 줄은 고쳐도 마이너스를 지킨다.
+  bool _isMinus(String text) {
+    final e = widget.existing;
+    return e != null && sizeQuoteLineIsFit(e) && text.trim().startsWith('-');
+  }
+
   void _submit() {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
@@ -3510,9 +3536,12 @@ class _SizeQuoteLineSheetState extends State<_SizeQuoteLineSheet> {
       return;
     }
     final qty = int.tryParse(_qtyCtrl.text.replaceAll(RegExp(r'\D'), '')) ?? 1;
-    final price = int.tryParse(
+    final digits = int.tryParse(
       _priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
     );
+    final price = digits != null && _isMinus(_priceCtrl.text)
+        ? -digits
+        : digits;
     Navigator.pop(
       context,
       SizeQuoteLine(
@@ -3664,7 +3693,9 @@ class _SizeQuoteLineSheetState extends State<_SizeQuoteLineSheet> {
                               );
                               final n = int.tryParse(digits);
                               if (n != null && n > 0) {
-                                final formatted = _won.format(n);
+                                final formatted = _won.format(
+                                  _isMinus(v) ? -n : n,
+                                );
                                 if (formatted != v) {
                                   _priceCtrl.value = TextEditingValue(
                                     text: formatted,

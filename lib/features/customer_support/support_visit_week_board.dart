@@ -223,9 +223,9 @@ class _SupportVisitWeekBoardState extends ConsumerState<SupportVisitWeekBoard> {
     required String time,
     required SupportAsVisitTeam team,
   }) async {
-    final log = await _pickIncompleteLog();
-    if (log == null || !mounted) return;
     try {
+      final log = await _pickIncompleteLog();
+      if (log == null || !mounted) return;
       await ref
           .read(supportCallLogRepositoryProvider)
           .updateVisitSchedule(

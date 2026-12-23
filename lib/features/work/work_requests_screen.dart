@@ -31,6 +31,18 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
   bool _showClosed = false;
   String? _pendingOpenId;
 
+  /// 늦게 온 이전 조회가 방금 바꾼 상태를 덮지 않게 센다.
+  int _generation = 0;
+
+  /// 마지막 [_run] 의 실패 안내 (성공이면 null).
+  String? _runError;
+
+  /// 열려 있는 상세 창을 다시 그린다.
+  final ValueNotifier<int> _detailTick = ValueNotifier(0);
+
+  /// 상세 창 안의 안내 — 창이 열려 있으면 화면 아래 안내가 가려진다.
+  var _sheetMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
   @override
   void initState() {
     super.initState();
@@ -51,13 +63,24 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
   @override
   void dispose() {
     _tabs.dispose();
+    _detailTick.dispose();
     super.dispose();
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+    _sheetMessengerKey.currentState
+      ?..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   WorkRequestRepository get _repo =>
       WorkRequestRepository(Supabase.instance.client);
 
   Future<void> _load() async {
+    final generation = ++_generation;
     final user = ref.read(authControllerProvider);
     if (user == null) {
       setState(() {
@@ -72,14 +95,15 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
     });
     try {
       final board = await _repo.load(user.id);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _board = board;
         _loading = false;
       });
+      _detailTick.value++;
       _openPending();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _error = e;
         _loading = false;
@@ -116,30 +140,34 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
     String? done,
   }) async {
     final user = ref.read(authControllerProvider);
+    _runError = null;
     if (user == null || _busy) return false;
     setState(() => _busy = true);
+    _detailTick.value++;
     try {
       final board = await action(user.id);
       if (!mounted) return false;
+      _generation++;
       setState(() => _board = board);
-      if (done != null) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text(done)));
-      }
+      _openPending();
+      if (done != null) _showMessage(done);
       return true;
     } catch (e) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e is ApiException ? e.message : '처리하지 못했습니다.')),
-      );
+      final message = e is ApiException ? e.message : '처리하지 못했습니다.';
+      _runError = message;
+      _showMessage(message);
       return false;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        _detailTick.value++;
+      }
     }
   }
 
-  Future<void> _create() async {
+  /// [retry] 는 보내지 못한 입력 — 채운 채로 다시 연다.
+  Future<void> _create({_RequestDraft? retry, String? retryError}) async {
     final board = _board;
     if (board == null) return;
     if (board.targets.isEmpty) {
@@ -157,6 +185,8 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
         targets: board.targets,
         priorities: board.priorities,
         fromGroup: board.viewer.groupName,
+        draft: retry,
+        initialError: retryError,
       ),
     );
     if (draft == null || !mounted) return;
@@ -171,10 +201,17 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
       ),
       done: '${draft.toGroup}에 요청했습니다.',
     );
-    if (ok && mounted) _tabs.animateTo(1);
+    if (!mounted) return;
+    if (ok) _tabs.animateTo(1);
+    final error = _runError;
+    if (error != null) await _create(retry: draft, retryError: error);
   }
 
-  Future<void> _edit(WorkRequest row) async {
+  Future<void> _edit(
+    WorkRequest row, {
+    _RequestDraft? retry,
+    String? retryError,
+  }) async {
     final board = _board;
     if (board == null) return;
     final draft = await showModalBottomSheet<_RequestDraft>(
@@ -187,6 +224,8 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
         priorities: board.priorities,
         fromGroup: row.fromGroup,
         existing: row,
+        draft: retry,
+        initialError: retryError,
       ),
     );
     if (draft == null || !mounted) return;
@@ -203,6 +242,10 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
       ),
       done: '요청을 고쳤습니다.',
     );
+    final error = _runError;
+    if (error != null && mounted) {
+      await _edit(row, retry: draft, retryError: error);
+    }
   }
 
   Future<void> _decide(WorkRequest row, String action) async {
@@ -298,12 +341,16 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
   }
 
   void _openDetail(String id) {
+    // 창이 겹쳐 열려도 키가 부딪치지 않게 창마다 새로 만든다.
+    final messengerKey = _sheetMessengerKey =
+        GlobalKey<ScaffoldMessengerState>();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, refresh) {
+      builder: (sheetContext) => ValueListenableBuilder<int>(
+        valueListenable: _detailTick,
+        builder: (context, _, _) {
           final row = _byId(id);
           if (row == null) {
             return const SizedBox(
@@ -311,26 +358,38 @@ class _WorkRequestsScreenState extends ConsumerState<WorkRequestsScreen>
               child: Center(child: Text('이 요청을 찾지 못했습니다.')),
             );
           }
-          Future<void> act(Future<void> Function() action) async {
-            await action();
-            if (sheetContext.mounted) refresh(() {});
-          }
-
-          return _RequestDetail(
-            row: row,
-            today: _board?.today ?? '',
-            busy: _busy,
-            onAccept: () => act(() => _decide(row, 'accept')),
-            onHold: () => act(() => _decide(row, 'hold')),
-            onReject: () => act(() => _decide(row, 'reject')),
-            onProgress: (value) => act(() => _progress(row, value)),
-            onEdit: () => act(() => _edit(row)),
-            onCancel: () async {
-              await _cancel(row);
-              if (sheetContext.mounted && _byId(id) == null) {
-                Navigator.pop(sheetContext);
-              }
-            },
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              _RequestDetail(
+                row: row,
+                today: _board?.today ?? '',
+                busy: _busy,
+                onAccept: () => _decide(row, 'accept'),
+                onHold: () => _decide(row, 'hold'),
+                onReject: () => _decide(row, 'reject'),
+                onProgress: (value) => _progress(row, value),
+                onEdit: () => _edit(row),
+                onCancel: () async {
+                  await _cancel(row);
+                  if (sheetContext.mounted && _byId(id) == null) {
+                    Navigator.pop(sheetContext);
+                  }
+                },
+              ),
+              // 창 위에 안내만 띄운다 — 누르는 것은 아래 버튼이 받는다.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ScaffoldMessenger(
+                    key: messengerKey,
+                    child: const Scaffold(
+                      backgroundColor: Colors.transparent,
+                      resizeToAvoidBottomInset: false,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -840,6 +899,8 @@ class _RequestSheet extends StatefulWidget {
     required this.priorities,
     required this.fromGroup,
     this.existing,
+    this.draft,
+    this.initialError,
   });
 
   final String today;
@@ -848,25 +909,35 @@ class _RequestSheet extends StatefulWidget {
   final String fromGroup;
   final WorkRequest? existing;
 
+  /// 보내지 못한 입력 — 채운 채로 다시 연다.
+  final _RequestDraft? draft;
+  final String? initialError;
+
   @override
   State<_RequestSheet> createState() => _RequestSheetState();
 }
 
 class _RequestSheetState extends State<_RequestSheet> {
   late final TextEditingController _title = TextEditingController(
-    text: widget.existing?.title ?? '',
+    text: widget.draft?.title ?? widget.existing?.title ?? '',
   );
   late final TextEditingController _detail = TextEditingController(
-    text: widget.existing?.detail ?? '',
+    text: widget.draft?.detail ?? widget.existing?.detail ?? '',
   );
   late String? _toGroup =
+      widget.draft?.toGroup ??
       widget.existing?.toGroup ??
       (widget.targets.length == 1 ? widget.targets.first : null);
-  late String _priority = widget.existing?.priority ?? '보통';
-  late String? _due = (widget.existing?.dueDate ?? '').isEmpty
-      ? null
-      : widget.existing!.dueDate;
-  String? _error;
+  late String _priority =
+      widget.draft?.priority ?? widget.existing?.priority ?? '보통';
+  late String? _due = _initialDue();
+  late String? _error = widget.initialError;
+
+  String? _initialDue() {
+    final draft = widget.draft;
+    final due = draft != null ? draft.dueDate : widget.existing?.dueDate;
+    return (due ?? '').isEmpty ? null : due;
+  }
 
   bool get _editing => widget.existing != null;
 

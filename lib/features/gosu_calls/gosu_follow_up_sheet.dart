@@ -38,6 +38,9 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
   final _contentCtrl = TextEditingController();
   String _followResult = kGosuProgressOpen;
   String? _nextDate;
+
+  /// 직접 고른 날짜는 늦게 온 상세 조회가 덮어쓰지 않는다.
+  bool _dateTouched = false;
   bool _saving = false;
   String? _error;
   GosuSalesCall? _resolved;
@@ -95,8 +98,11 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
       if (!mounted) return;
       setState(() {
         _resolved = detailed;
-        if ((detailed.nextScheduledDate ?? '').trim().isNotEmpty) {
-          _nextDate = detailed.followCalendarDateKey;
+        final due = detailed.followCalendarDateKey;
+        if (!_dateTouched &&
+            due.isNotEmpty &&
+            due.compareTo(todayYmdSeoul()) >= 0) {
+          _nextDate = due;
         }
       });
     } catch (_) {}
@@ -132,8 +138,9 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
       firstDate: today,
       lastDate: DateTime(2035),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
+      _dateTouched = true;
       _nextDate =
           '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
     });
@@ -142,6 +149,7 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
   /// 오늘부터 [days]일 뒤. 주말이면 다음 월요일로 민다.
   void _pickQuick(int days) {
     setState(() {
+      _dateTouched = true;
       _nextDate = ensureWorkdayForward(addDaysToYmd(todayYmdSeoul(), days));
     });
   }
@@ -156,7 +164,7 @@ class _GosuFollowUpSheetState extends ConsumerState<_GosuFollowUpSheet> {
       final saved = await ref
           .read(gosuSalesCallsRepositoryProvider)
           .saveFollowUp(
-            callId: _row.id,
+            current: _row,
             consultationContent: _contentCtrl.text,
             followResult: _followResult,
             nextScheduledDate: _nextDate,

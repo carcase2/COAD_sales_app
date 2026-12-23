@@ -141,6 +141,16 @@ class AppUpdateService {
     bool promptOptionalUpdate = true,
     String? preferredStoreUrl,
   }) async {
+    if (showUpToDateMessage &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('현재 v$kAppVersion · 업데이트는 TestFlight에서 확인해 주세요.'),
+        ),
+      );
+      return;
+    }
     if ((!forceRecheck && _alreadyChecked) ||
         kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android) {

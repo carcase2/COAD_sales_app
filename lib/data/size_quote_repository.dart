@@ -354,6 +354,12 @@ class SizeQuoteRepository {
           by: editor,
           summary: sizeQuoteEditDiffSummary(previous, withNo),
         ),
+        // 발송 여부는 [setSent]·[uploadPdf]로만 바뀐다 — 열어 둔 사이
+        // 바뀐 발송 표시를 옛 값으로 덮지 않게 서버 값을 따른다.
+        sentYmd: previous.sentYmd,
+        clearSentYmd: previous.sentYmd == null,
+        emailSentYmd: previous.emailSentYmd,
+        clearEmailSentYmd: previous.emailSentYmd == null,
         pdfPath: (withNo.pdfPath ?? '').trim().isNotEmpty
             ? withNo.pdfPath
             : previous.pdfPath,
@@ -367,7 +373,7 @@ class SizeQuoteRepository {
     }
 
     try {
-      // 번호를 자동으로 받은 새 견적이 동시에 같은 번호를 잡으면 다음 번호로 다시 넣는다.
+      // 새 견적을 쓰는 사이 다른 사람이 같은 번호로 저장했으면 다음 번호로 다시 넣는다.
       for (var attempt = 0; ; attempt++) {
         try {
           await _client
@@ -375,7 +381,8 @@ class SizeQuoteRepository {
               .upsert(_rowOf(saved));
           break;
         } catch (e) {
-          if (!autoNo || attempt >= 3 || !sizeQuoteNoTaken(e)) rethrow;
+          final canRenumber = autoNo || previous == null;
+          if (!canRenumber || attempt >= 3 || !sizeQuoteNoTaken(e)) rethrow;
           saved = saved.copyWith(quoteNo: await nextQuoteNo(ymd: doc.ymd));
         }
       }
@@ -388,6 +395,53 @@ class SizeQuoteRepository {
       }
       if (!sizeQuoteRelationMissing(e)) {
         throw ApiException('표준단가 견적서를 저장하지 못했습니다. $e');
+      }
+      // 마이그레이션 전: 기기 로컬에만 보관.
+    }
+    await (await _store()).upsert(saved);
+    return saved;
+  }
+
+  /// 발송 표시만 바꾼다. 견적 내용은 건드리지 않아 다른 사람이 고친 금액이 되돌아가지 않는다.
+  Future<SizeQuoteDocument> setSent(
+    SizeQuoteDocument doc, {
+    required bool sent,
+    String? editorName,
+  }) async {
+    final previous = await _findById(doc.id) ?? doc;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final editor = (editorName ?? doc.updatedBy ?? doc.createdBy ?? '').trim();
+    final marked = sent
+        ? previous.copyWith(sentYmd: todayYmdSeoul())
+        : previous.copyWith(clearSentYmd: true);
+    final saved = marked.copyWith(
+      updatedBy: editor.isEmpty ? previous.updatedBy : editor,
+      updatedAt: now,
+      editHistory: sizeQuoteAppendEditHistory(
+        previous: previous.editHistory,
+        at: now,
+        by: editor,
+        summary: sizeQuoteEditDiffSummary(previous, marked),
+      ),
+    );
+    try {
+      final rows = await _client
+          .from('standard_unit_price_quotes')
+          .update({
+            'sent_ymd': saved.sentYmd,
+            'updated_by': saved.updatedBy ?? '',
+            'updated_at': now,
+            'edit_history': saved.editHistory.map((e) => e.toJson()).toList(),
+          })
+          .eq('id', doc.id)
+          .select('id');
+      if (rows.isEmpty) {
+        throw ApiException('저장된 견적서를 찾지 못했습니다. 목록을 새로고침해 주세요.');
+      }
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      if (!sizeQuoteRelationMissing(e)) {
+        throw ApiException('발송 표시를 저장하지 못했습니다. $e');
       }
       // 마이그레이션 전: 기기 로컬에만 보관.
     }
@@ -608,16 +662,17 @@ class SizeQuoteRepository {
           contentType: _imageContentType(ext),
         ),
       );
+      await _client
+          .from('standard_unit_price_promo_images')
+          .update({'storage_path': path})
+          .eq('id', image.id);
+      // 새 파일로 바뀐 뒤에 옛 파일을 지운다 — 중간에 실패해도 그림이 사라지지 않는다.
       final old = image.storagePath.trim();
       if (old.isNotEmpty && old != path) {
         try {
           await _promoStorage.remove([old]);
         } catch (_) {}
       }
-      await _client
-          .from('standard_unit_price_promo_images')
-          .update({'storage_path': path})
-          .eq('id', image.id);
       return image.copyWith(storagePath: path);
     } catch (e) {
       throw ApiException('홍보 이미지를 바꾸지 못했습니다. $e');

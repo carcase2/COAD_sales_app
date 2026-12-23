@@ -65,8 +65,11 @@ class _GosuSiteDetailScreenState extends ConsumerState<GosuSiteDetailScreen> {
     });
     final repo = ref.read(gosuSitesRepositoryProvider);
     try {
-      final site = await repo.fetchSite(_site.gosuId);
-      final followups = await repo.fetchFollowups(_site.gosuId);
+      final siteFuture = repo.fetchSite(_site.gosuId);
+      final followupsFuture = repo.fetchFollowups(_site.gosuId);
+      await Future.wait<Object?>([siteFuture, followupsFuture]);
+      final site = await siteFuture;
+      final followups = await followupsFuture;
       if (!mounted) return;
       setState(() {
         if (site != null) _site = site;

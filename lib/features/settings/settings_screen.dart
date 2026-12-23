@@ -35,11 +35,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late bool _notifyDaeguSchedule;
   late bool _notifyAsDue;
   late bool _notifyGosuSite;
-  int _updateHistoryReloadToken = 0;
+  late Future<List<UpdateHistoryEntry>> _updateHistory;
+
+  Future<List<UpdateHistoryEntry>> _fetchUpdateHistory() =>
+      AppUpdateService.fetchUpdateHistory(limit: 10);
+
+  void _reloadUpdateHistory() {
+    final next = _fetchUpdateHistory();
+    setState(() => _updateHistory = next);
+  }
 
   @override
   void initState() {
     super.initState();
+    _updateHistory = _fetchUpdateHistory();
     final prefs = ref.read(appDependenciesProvider).prefs;
     _notifyNewCall =
         prefs.getBool(NotificationService.prefKeyNotifyNewCall) ?? true;
@@ -167,7 +176,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 );
                 if (confirm == true && context.mounted) {
+                  // 설정은 홈 위에 열린 화면이라, 닫아야 로그인 화면이 보인다.
+                  final nav = Navigator.of(context);
                   await ref.read(authControllerProvider.notifier).logout();
+                  if (nav.mounted) nav.popUntil((route) => route.isFirst);
                 }
               },
             ),
@@ -321,6 +333,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ? (updateStatus?.latestVersion != null
                         ? '새 버전 v${updateStatus!.latestVersion} 사용 가능 · 탭하여 업데이트'
                         : '새 버전 사용 가능 · 탭하여 업데이트')
+                  : Theme.of(context).platform == TargetPlatform.iOS
+                  ? 'TestFlight에서 최신 버전을 확인할 수 있습니다.'
                   : 'Play 스토어에서 최신 버전으로 업데이트를 시도합니다.',
             ),
             trailing: updateStatus?.hasUpdate == true
@@ -473,15 +487,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               IconButton(
                 tooltip: '새로고침',
-                onPressed: () => setState(() => _updateHistoryReloadToken++),
+                onPressed: _reloadUpdateHistory,
                 icon: const Icon(Icons.refresh_rounded),
               ),
             ],
           ),
           const SizedBox(height: 10),
           FutureBuilder<List<UpdateHistoryEntry>>(
-            key: ValueKey(_updateHistoryReloadToken),
-            future: AppUpdateService.fetchUpdateHistory(limit: 10),
+            future: _updateHistory,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Padding(
@@ -514,7 +527,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
-                          onPressed: () => setState(() {}),
+                          onPressed: _reloadUpdateHistory,
                           icon: const Icon(Icons.refresh_rounded),
                           label: const Text('다시 시도'),
                         ),

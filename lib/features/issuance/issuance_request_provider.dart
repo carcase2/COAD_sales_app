@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:math' show min;
 
+import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/data/app_dependencies.dart';
 import 'package:coad_customer_calls/features/issuance/issuance_list_kind.dart';
 import 'package:coad_customer_calls/features/issuance/tax_invoice_calc.dart';
@@ -77,7 +79,7 @@ class IssuanceRequestRow {
   String get createdAtText {
     final dt = createdAt;
     if (dt.millisecondsSinceEpoch == 0) return '날짜 없음';
-    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+    return ymdSeoulFromDateTime(dt);
   }
 
   String get title {
@@ -240,9 +242,10 @@ class IssuanceRequestService {
     String? userId,
     String query = '',
     int limit = 8,
+    List<IssuanceRequestRow>? rows,
   }) async {
     final q = query.trim();
-    final rows = await fetchRows(domain);
+    rows ??= await fetchRows(domain);
     final mine = rows.where((row) {
       return issuanceIsOwnRequest(row, userName, userId: userId);
     }).toList()
@@ -253,6 +256,50 @@ class IssuanceRequestService {
         : deduped.where((row) => issuanceRowMatchesQuery(row, q)).toList();
     if (filtered.length <= limit) return filtered;
     return filtered.take(limit).toList();
+  }
+
+  static const _pageSize = 1000;
+  static const _idChunk = 150;
+  static const _parallelChunks = 4;
+
+  /// 서버는 한 번에 1,000행까지만 준다 — id 순으로 나눠 끝까지 받는다.
+  Future<List<Map<String, dynamic>>> _fetchAllPages(
+    PostgrestFilterBuilder<PostgrestList> Function() query,
+  ) async {
+    final all = <Map<String, dynamic>>[];
+    for (var from = 0; ; from += _pageSize) {
+      final page = await query()
+          .order('id', ascending: true)
+          .range(from, from + _pageSize - 1);
+      all.addAll(page);
+      if (page.length < _pageSize) return all;
+    }
+  }
+
+  /// id 목록이 길면 주소 길이·행 수 제한에 걸리므로 나눠서 동시에 받는다.
+  Future<List<Map<String, dynamic>>> _fetchIssuesByIds({
+    required String table,
+    required String columns,
+    required String idColumn,
+    required List<Object> ids,
+  }) async {
+    final chunks = [
+      for (var i = 0; i < ids.length; i += _idChunk)
+        ids.sublist(i, min(i + _idChunk, ids.length)),
+    ];
+    final all = <Map<String, dynamic>>[];
+    for (var i = 0; i < chunks.length; i += _parallelChunks) {
+      final pages = await Future.wait([
+        for (final chunk in chunks.skip(i).take(_parallelChunks))
+          _fetchAllPages(
+            () => _client.from(table).select(columns).inFilter(idColumn, chunk),
+          ),
+      ]);
+      for (final page in pages) {
+        all.addAll(page);
+      }
+    }
+    return all;
   }
 
   Future<List<IssuanceRequestRow>> fetchRows(IssuanceDomain domain) async {
@@ -314,11 +361,13 @@ class IssuanceRequestService {
     final ownerKey = (ownerId ?? '').trim().toLowerCase();
     final filterByOwner = owner.isNotEmpty || ownerKey.isNotEmpty;
 
-    final invoicesRes = await _client
+    final invoicesRes = await _fetchAllPages(
+      () => _client
         .from('tax_invoices')
         .select('id, invoice_image_url, percentage, status, requester, created_by')
         // 일부 발급(in_progress)된 건에도 잔여분 요청이 남아 있을 수 있다.
-        .inFilter('status', ['pending', 'in_progress']);
+        .inFilter('status', ['pending', 'in_progress']),
+    );
     var invoices = List<Map<String, dynamic>>.from(invoicesRes);
     if (filterByOwner) {
       invoices = invoices
@@ -334,13 +383,13 @@ class IssuanceRequestService {
     if (invoices.isEmpty) return 0;
 
     final invoiceIds =
-        invoices.map((e) => e['id']).where((id) => id != null).toList();
-    final issuesRes = invoiceIds.isEmpty
-        ? <dynamic>[]
-        : await _client
-              .from('tax_invoice_issues')
-              .select('tax_invoice_id, invoice_image_url')
-              .inFilter('tax_invoice_id', invoiceIds);
+        invoices.map((e) => e['id']).whereType<Object>().toList();
+    final issuesRes = await _fetchIssuesByIds(
+      table: 'tax_invoice_issues',
+      columns: 'tax_invoice_id, invoice_image_url',
+      idColumn: 'tax_invoice_id',
+      ids: invoiceIds,
+    );
     final issuesByInvoice = <dynamic, List<Map<String, dynamic>>>{};
     for (final issue in List<Map<String, dynamic>>.from(issuesRes)) {
       final id = issue['tax_invoice_id'];
@@ -365,10 +414,12 @@ class IssuanceRequestService {
     final ownerKey = (ownerId ?? '').trim().toLowerCase();
     final filterByOwner = owner.isNotEmpty || ownerKey.isNotEmpty;
 
-    final bondsRes = await _client
+    final bondsRes = await _fetchAllPages(
+      () => _client
         .from('performance_bonds')
         .select('id, status, bond_image_url, requester, created_by')
-        .inFilter('status', ['pending', 'draft']);
+        .inFilter('status', ['pending', 'draft']),
+    );
     var bonds = List<Map<String, dynamic>>.from(bondsRes);
     if (filterByOwner) {
       bonds = bonds
@@ -383,13 +434,15 @@ class IssuanceRequestService {
     }
     if (bonds.isEmpty) return 0;
 
-    final bondIds = bonds.map((b) => b['id']).where((id) => id != null).toList();
+    final bondIds = bonds.map((b) => b['id']).whereType<Object>().toList();
     if (bondIds.isEmpty) return 0;
 
-    final issuesRes = await _client
-        .from('performance_bond_issues')
-        .select('performance_bond_id, bond_image_url')
-        .inFilter('performance_bond_id', bondIds);
+    final issuesRes = await _fetchIssuesByIds(
+      table: 'performance_bond_issues',
+      columns: 'performance_bond_id, bond_image_url',
+      idColumn: 'performance_bond_id',
+      ids: bondIds,
+    );
     final issues = List<Map<String, dynamic>>.from(issuesRes);
     final issuesByBond = <dynamic, List<Map<String, dynamic>>>{};
     for (final issue in issues) {
@@ -483,7 +536,7 @@ class IssuanceRequestService {
       'status': 'cancelled',
       'cancel_reason': reason,
       'cancelled_by': userName,
-      'cancelled_at': DateTime.now().toIso8601String(),
+      'cancelled_at': DateTime.now().toUtc().toIso8601String(),
     };
 
     if (base.isNotEmpty) {
@@ -536,7 +589,7 @@ class IssuanceRequestService {
           'status': 'cancelled',
           'cancel_reason': cancelReason.trim(),
           'cancelled_by': cancelledBy.trim(),
-          'cancelled_at': DateTime.now().toIso8601String(),
+          'cancelled_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', masterId)
         .select('id');
@@ -570,7 +623,8 @@ class IssuanceRequestService {
       .toIso8601String();
 
   Future<List<IssuanceRequestRow>> _fetchTaxInvoiceRequests() async {
-    final invoicesRes = await _client
+    final invoicesRes = await _fetchAllPages(
+      () => _client
         .from('tax_invoices')
         .select('''
       id,
@@ -605,28 +659,30 @@ class IssuanceRequestService {
         // 대기·부분발급 건은 전체, 그 외(완료 등)는 최근 1년만 — 오래된 이력 전건 로드를 방지.
         .or(
           'status.in.(pending,in_progress),created_at.gte.$_historyCutoffIso',
-        );
+        ),
+    );
     final invoices = List<Map<String, dynamic>>.from(invoicesRes);
     if (invoices.isEmpty) return [];
 
     final invoiceIds = invoices
         .map((e) => e['id'])
-        .where((id) => id != null)
+        .whereType<Object>()
         .toList();
-    final issuesRes = invoiceIds.isEmpty
-        ? <dynamic>[]
-        : await _client
-              .from('tax_invoice_issues')
-              .select('''
+    final issuesRes = await _fetchIssuesByIds(
+      table: 'tax_invoice_issues',
+      columns: '''
             id,
             tax_invoice_id,
             created_at,
+            issue_date,
             invoice_image_url,
             percentage,
             issue_order,
             is_urgent
-          ''')
-              .inFilter('tax_invoice_id', invoiceIds);
+          ''',
+      idColumn: 'tax_invoice_id',
+      ids: invoiceIds,
+    );
     final issues = List<Map<String, dynamic>>.from(issuesRes);
 
     final issuesByInvoiceId = <dynamic, List<Map<String, dynamic>>>{};
@@ -732,7 +788,8 @@ class IssuanceRequestService {
   }
 
   Future<List<IssuanceRequestRow>> _fetchPerformanceBondRequests() async {
-    final bondsRes = await _client
+    final bondsRes = await _fetchAllPages(
+      () => _client
         .from('performance_bonds')
         .select('''
       id,
@@ -756,28 +813,30 @@ class IssuanceRequestService {
     ''')
         .neq('status', 'cancelled')
         // 대기 건은 전체, 그 외(발급됨 등)는 최근 1년만.
-        .or('status.eq.pending,created_at.gte.$_historyCutoffIso');
+        .or('status.eq.pending,created_at.gte.$_historyCutoffIso'),
+    );
     final bonds = List<Map<String, dynamic>>.from(bondsRes);
     if (bonds.isEmpty) return [];
 
     final bondIds = bonds
         .map((e) => e['id'])
-        .where((id) => id != null)
+        .whereType<Object>()
         .toList();
-    final issuesRes = bondIds.isEmpty
-        ? <dynamic>[]
-        : await _client
-              .from('performance_bond_issues')
-              .select('''
+    final issuesRes = await _fetchIssuesByIds(
+      table: 'performance_bond_issues',
+      columns: '''
             id,
             performance_bond_id,
             created_at,
+            issue_date,
             bond_image_url,
             request_image_url,
             construction_start_date,
             construction_end_date
-          ''')
-              .inFilter('performance_bond_id', bondIds);
+          ''',
+      idColumn: 'performance_bond_id',
+      ids: bondIds,
+    );
     final issues = List<Map<String, dynamic>>.from(issuesRes);
 
     final issuesByBondId = <dynamic, List<Map<String, dynamic>>>{};
@@ -848,7 +907,8 @@ class IssuanceRequestService {
   static const _cancelledStatusValues = ['cancelled', 'canceled', 'cancel', '취소'];
 
   Future<List<IssuanceRequestRow>> _fetchCancelledTaxInvoices() async {
-    final invoicesRes = await _client
+    final invoicesRes = await _fetchAllPages(
+      () => _client
         .from('tax_invoices')
         .select('''
       id,
@@ -865,7 +925,8 @@ class IssuanceRequestService {
       cancelled_at,
       cancelled_by
     ''')
-        .inFilter('status', _cancelledStatusValues);
+        .inFilter('status', _cancelledStatusValues),
+    );
     final rows = <IssuanceRequestRow>[];
     for (final invoice in List<Map<String, dynamic>>.from(invoicesRes)) {
       rows.add(
@@ -882,7 +943,8 @@ class IssuanceRequestService {
   }
 
   Future<List<IssuanceRequestRow>> _fetchCancelledPerformanceBonds() async {
-    final bondsRes = await _client
+    final bondsRes = await _fetchAllPages(
+      () => _client
         .from('performance_bonds')
         .select('''
       id,
@@ -898,7 +960,8 @@ class IssuanceRequestService {
       cancelled_at,
       cancelled_by
     ''')
-        .inFilter('status', _cancelledStatusValues);
+        .inFilter('status', _cancelledStatusValues),
+    );
     final rows = <IssuanceRequestRow>[];
     for (final bond in List<Map<String, dynamic>>.from(bondsRes)) {
       rows.add(

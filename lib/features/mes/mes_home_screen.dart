@@ -1,4 +1,5 @@
 import 'package:coad_customer_calls/core/utils/mes_permissions.dart';
+import 'package:coad_customer_calls/features/mes/mes_action.dart';
 import 'package:coad_customer_calls/features/mes/mes_calendar_screen.dart';
 import 'package:coad_customer_calls/providers.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +12,8 @@ class MesHomeScreen extends ConsumerStatefulWidget {
   ConsumerState<MesHomeScreen> createState() => _MesHomeScreenState();
 }
 
-class _MesHomeScreenState extends ConsumerState<MesHomeScreen> {
+class _MesHomeScreenState extends ConsumerState<MesHomeScreen>
+    with MesActionMixin {
   late final PageController _page;
   int _index = 0;
   Map<String, dynamic> _summary = {};
@@ -20,7 +22,7 @@ class _MesHomeScreenState extends ConsumerState<MesHomeScreen> {
   void initState() {
     super.initState();
     _page = PageController();
-    _load();
+    guardMes(_load);
   }
 
   @override
@@ -30,10 +32,8 @@ class _MesHomeScreenState extends ConsumerState<MesHomeScreen> {
   }
 
   Future<void> _load() async {
-    try {
-      final data = await ref.read(mesRepositoryProvider).get('/api/home/summary');
-      if (mounted) setState(() => _summary = data);
-    } catch (_) {}
+    final data = await ref.read(mesRepositoryProvider).get('/api/home/summary');
+    if (mounted) setState(() => _summary = data);
   }
 
   @override
@@ -119,10 +119,10 @@ class _MesHomeScreenState extends ConsumerState<MesHomeScreen> {
         return ListTile(
           title: Text('${e['site_name'] ?? ''}'),
           trailing: TextButton(
-            onPressed: id == null ? null : () async {
+            onPressed: id == null || mesBusy ? null : () => runMesAction(() async {
               await ref.read(mesRepositoryProvider).post('/api/orders/$id/manufacturing/complete');
-              await _load();
-            },
+              await reloadMes(_load);
+            }),
             child: const Text('제조완료'),
           ),
         );
@@ -139,10 +139,10 @@ class _MesHomeScreenState extends ConsumerState<MesHomeScreen> {
         ...due.map((e) => ListTile(
           title: Text('${e['mes_orders']?['site_name'] ?? ''}'),
           trailing: TextButton(
-            onPressed: () async {
+            onPressed: mesBusy ? null : () => runMesAction(() async {
               await ref.read(mesRepositoryProvider).post('/api/payments/${e['id']}/collect');
-              await _load();
-            },
+              await reloadMes(_load);
+            }),
             child: const Text('입금'),
           ),
         )),
@@ -150,10 +150,10 @@ class _MesHomeScreenState extends ConsumerState<MesHomeScreen> {
         ...ov.map((e) => ListTile(
           title: Text('${e['mes_orders']?['site_name'] ?? ''}'),
           trailing: TextButton(
-            onPressed: () async {
+            onPressed: mesBusy ? null : () => runMesAction(() async {
               await ref.read(mesRepositoryProvider).post('/api/payments/${e['id']}/collect');
-              await _load();
-            },
+              await reloadMes(_load);
+            }),
             child: const Text('입금'),
           ),
         )),

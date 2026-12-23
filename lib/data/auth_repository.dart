@@ -162,12 +162,26 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
+    final userId = _user?.id ?? '';
+    // 세션을 지우기 전에 이 기기의 푸시 연결부터 끊는다 (짧게만 기다림).
+    if (userId.isNotEmpty) {
+      try {
+        await NotificationService.releasePushToken(userId);
+      } catch (_) {}
+    }
     _user = null;
     _deps.transport.cookieHeader = null;
-    // 이전 사용자의 홈페이지 문의 일정 알림(고객명·연락처 포함)이 로그아웃 뒤에도 울리지 않게.
-    try {
-      await NotificationService.cancelGosuSiteReminders();
-    } catch (_) {}
+    // 이전 사용자의 예약 알림(고객명·연락처 포함)이 로그아웃 뒤에도 울리지 않게.
+    for (final cancel in [
+      NotificationService.cancelGosuSiteReminders,
+      NotificationService.cancelAsDueReminders,
+      NotificationService.cancelFeedbackWaitReminders,
+      NotificationService.cancelVisitSoonReminders,
+    ]) {
+      try {
+        await cancel();
+      } catch (_) {}
+    }
     await MesRepository(_deps).logout();
     await _deps.secure.delete(key: StorageKeys.userJson);
     await _deps.secure.delete(key: StorageKeys.sessionCookies);
