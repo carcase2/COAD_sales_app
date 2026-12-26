@@ -7,7 +7,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const MODEL = 'claude-opus-5-5'
+const MODEL = 'claude-opus-5-6'
 const MAX_QUERY_LENGTH = 300
 
 function json(body: unknown, status = 200): Response {
@@ -258,7 +258,8 @@ Deno.serve(async (req) => {
   try {
     const response = await client.beta.messages.create({
       model: MODEL,
-      max_tokens: 2048,
+      // 생각하는 분량도 여기에 들어가므로 넉넉히 둔다.
+      max_tokens: 16000,
       // 질문 하나를 도구 하나로 고르는 일이라 깊게 생각할 필요가 없다.
       output_config: { effort: 'low' },
       betas: ['server-side-fallback-2026-07-01'],
@@ -276,6 +277,14 @@ Deno.serve(async (req) => {
 
     if (response.stop_reason === 'refusal') {
       return json({ ok: true, tool: null, reply: '이 질문에는 답할 수 없습니다.' })
+    }
+
+    // 끝까지 온전히 나온 답만 쓴다. 형식 불일치(schema_enforcement_failed)나 길이 초과로
+    // 끊긴 답에는 값이 덜 찬 도구 호출이 들어 있을 수 있다. (SDK 타입에 없는 값이 있어 string 으로 비교)
+    const stopReason: string | null = response.stop_reason
+    if (stopReason !== 'tool_use' && stopReason !== 'end_turn') {
+      console.error('unexpected stop_reason', stopReason)
+      return json({ ok: false, error: 'AI 응답을 받지 못했습니다. 다시 해 주세요.' }, 502)
     }
 
     let tool: string | null = null
