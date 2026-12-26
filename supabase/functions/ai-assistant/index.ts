@@ -275,6 +275,9 @@ Deno.serve(async (req) => {
       ],
     })
 
+    // 대체 모델이 답할 수도 있어, 실제로 답한 모델을 남긴다. (질문 내용은 남기지 않는다)
+    console.log('answered', JSON.stringify({ model: response.model, stop_reason: response.stop_reason }))
+
     if (response.stop_reason === 'refusal') {
       return json({ ok: true, tool: null, reply: '이 질문에는 답할 수 없습니다.' })
     }
