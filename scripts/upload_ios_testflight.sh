@@ -12,6 +12,7 @@ ARCHIVE=build/ios/archive/Runner.xcarchive
 OUT=build/ios/upload
 
 if [[ "${1:-}" != "--skip-build" ]]; then
+  dart tool/make_app_env.dart
   flutter build ipa --release
 fi
 

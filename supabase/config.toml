@@ -389,3 +389,9 @@ verify_jwt = false
 
 [functions.check-business-status]
 verify_jwt = false
+
+[functions.kakao-local]
+verify_jwt = false
+
+[functions.gosu-sync]
+verify_jwt = false

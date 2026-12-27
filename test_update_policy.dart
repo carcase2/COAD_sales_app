@@ -3,7 +3,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() async {
-  await dotenv.load(fileName: ".env");
+  await dotenv.load(fileName: "assets/config/app.env");
   final url = dotenv.env['NEXT_PUBLIC_SUPABASE_URL'] ?? '';
   final anonKey = dotenv.env['NEXT_PUBLIC_SUPABASE_ANON_KEY'] ?? '';
 

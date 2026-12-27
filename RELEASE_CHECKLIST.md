@@ -20,6 +20,9 @@
   - `force_update`: 필요 시 `true`
 
 ## Build
+- 앱에 묶을 설정 파일 만들기 (업로드 스크립트는 자동으로 한다. `flutter run`·직접 빌드 전에는 `.env`를 고칠 때마다 한 번):
+  - `dart tool/make_app_env.dart`
+  - `.env`에서 공개 값만 골라 `assets/config/app.env`를 만든다. 비밀 키는 앱에 넣지 않고 Supabase 함수 비밀값으로 둔다.
 - 릴리스 AAB 빌드:
   - `flutter build appbundle --release`
 - 산출물 확인:

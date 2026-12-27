@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:coad_customer_calls/core/config/env.dart';
 import 'package:coad_customer_calls/app.dart';
 import 'package:coad_customer_calls/data/app_dependencies.dart';
 import 'package:coad_customer_calls/data/auth_repository.dart';
@@ -38,7 +39,7 @@ Future<void> main() async {
 
       // 2. 환경 변수 및 로컬 DB (동시 실행 가능)
       final initResults = await Future.wait([
-        dotenv.load(fileName: ".env"),
+        dotenv.load(fileName: kAppEnvAsset),
         SharedPreferences.getInstance(),
       ]);
       final prefs = initResults[1] as SharedPreferences;

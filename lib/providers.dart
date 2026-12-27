@@ -16,8 +16,8 @@ import 'package:coad_customer_calls/data/support_as_quote_repository.dart';
 import 'package:coad_customer_calls/data/support_as_visit_team_repository.dart';
 import 'package:coad_customer_calls/data/support_supabase.dart';
 import 'package:coad_customer_calls/data/support_unit_price_repository.dart';
+import 'package:coad_customer_calls/data/kakao_local_client.dart';
 import 'package:coad_customer_calls/data/mes_repository.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 export 'data/auth_controller.dart';
@@ -43,7 +43,16 @@ final gosuSalesCallsRepositoryProvider = Provider<GosuSalesCallsRepository>((
 
 /// 고수 사이트 홈페이지 문의 (coad-gosu-followup 동기화 결과).
 final gosuSitesRepositoryProvider = Provider<GosuSitesRepository>((ref) {
-  return GosuSitesRepository();
+  return GosuSitesRepository(
+    userId: () => ref.read(authControllerProvider)?.id ?? '',
+  );
+});
+
+/// 카카오 주소 검색 (Edge Function `kakao-local`).
+final kakaoLocalClientProvider = Provider<KakaoLocalClient>((ref) {
+  return KakaoLocalClient(
+    userId: () => ref.read(authControllerProvider)?.id ?? '',
+  );
 });
 
 /// 홈페이지 문의 건수 (오늘 접수 · 접수중 · 지연 · 취소 사유 미기록).
@@ -96,12 +105,8 @@ final b2UploadRepositoryProvider = Provider<B2UploadRepository>((ref) {
 });
 
 final aiExtractorServiceProvider = Provider<AiExtractorService>((ref) {
-  final apiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
   final deps = ref.watch(appDependenciesProvider);
-  return AiExtractorService(
-    apiKey: apiKey,
-    cardOcrBaseUrl: () => deps.coadHomeBaseUrl,
-  );
+  return AiExtractorService(cardOcrBaseUrl: () => deps.coadHomeBaseUrl);
 });
 
 final businessCardRepositoryProvider = Provider<BusinessCardRepository>((ref) {

@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:coad_customer_calls/core/config/env.dart';
 import 'package:coad_customer_calls/data/kakao_local_client.dart';
+import 'package:coad_customer_calls/providers.dart';
 import 'package:coad_customer_calls/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class KakaoAddressField extends StatefulWidget {
+class KakaoAddressField extends ConsumerStatefulWidget {
   const KakaoAddressField({
     super.key,
     required this.controller,
@@ -18,16 +19,16 @@ class KakaoAddressField extends StatefulWidget {
   final KakaoLocalClient? client;
 
   @override
-  State<KakaoAddressField> createState() => _KakaoAddressFieldState();
+  ConsumerState<KakaoAddressField> createState() => _KakaoAddressFieldState();
 }
 
-class _KakaoAddressFieldState extends State<KakaoAddressField> {
+class _KakaoAddressFieldState extends ConsumerState<KakaoAddressField> {
   late final KakaoLocalClient _client;
 
   @override
   void initState() {
     super.initState();
-    _client = widget.client ?? KakaoLocalClient();
+    _client = widget.client ?? ref.read(kakaoLocalClientProvider);
   }
 
   Future<void> _openSearch() async {
@@ -196,14 +197,6 @@ class _KakaoAddressSearchSheetState extends State<_KakaoAddressSearchSheet> {
                 },
               ),
             ),
-            if (kakaoRestApiKey.trim().isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  '카카오 API 키가 없습니다. 앱을 완전히 종료한 뒤 다시 실행해 주세요.',
-                  style: TextStyle(color: scheme.error, fontSize: 13),
-                ),
-              ),
             Expanded(
               child: _hits.isEmpty
                   ? Center(

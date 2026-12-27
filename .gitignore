@@ -50,3 +50,4 @@ upload_certificate.pem
 # Environment files
 .env
 .env*
+/assets/config/app.env
