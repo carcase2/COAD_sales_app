@@ -16,7 +16,7 @@ class CoadCustomerCallsApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
     return MaterialApp(
-      title: 'COAD 영업',
+      title: 'COAD 영업부',
       navigatorKey: NotificationService.navigatorKey,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const AppScrollBehavior(),

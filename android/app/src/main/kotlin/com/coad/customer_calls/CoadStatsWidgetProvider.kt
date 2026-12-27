@@ -122,7 +122,7 @@ class CoadStatsWidgetProvider : HomeWidgetProvider() {
       if (!loggedIn(p)) {
         views.setViewVisibility(R.id.widget_stats, View.GONE)
         views.setViewVisibility(R.id.widget_login, View.VISIBLE)
-        views.setTextViewText(R.id.widget_title, "COAD 영업")
+        views.setTextViewText(R.id.widget_title, "COAD 영업부")
         views.setTextViewText(R.id.widget_time, "")
         manager.updateAppWidget(id, views)
         return

@@ -1776,7 +1776,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen>
         ),
         const SizedBox(width: 8),
         const Text(
-          'COAD 영업',
+          'COAD 영업부',
           style: TextStyle(
             color: Colors.white,
             fontSize: 20,

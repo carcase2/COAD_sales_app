@@ -291,7 +291,7 @@ struct CoadStatsWidgetView: View {
     Group {
       if !entry.stats.loggedIn {
         VStack(spacing: 6) {
-          Text("COAD 영업").font(.system(size: 13, weight: .bold)).foregroundColor(brand)
+          Text("COAD 영업부").font(.system(size: 13, weight: .bold)).foregroundColor(brand)
           Text("로그인 필요").font(.system(size: 22, weight: .heavy))
           Text("앱을 열어 로그인하세요").font(.system(size: 11)).foregroundColor(.secondary)
         }
