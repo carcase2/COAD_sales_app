@@ -51,6 +51,7 @@ echo "버전: v$VER ($BUILD) → 트랙 $TRACK"
 # Android Studio에 든 Java 25는 Gradle의 Kotlin 스크립트 컴파일이 못 읽는다. Java 21로 빌드.
 JAVA21=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 if [[ $SKIP_BUILD -eq 0 ]]; then
+  dart tool/make_app_env.dart
   if [[ -d "$JAVA21" ]]; then
     GRADLE_OPTS="-Dorg.gradle.java.home=$JAVA21" flutter build appbundle --release
   else

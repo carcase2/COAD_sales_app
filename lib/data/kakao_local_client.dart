@@ -1,7 +1,4 @@
-import 'dart:convert';
-
-import 'package:coad_customer_calls/core/config/env.dart';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class KakaoPlaceHit {
   const KakaoPlaceHit({
@@ -130,32 +127,31 @@ List<KakaoPlaceHit> mergeKakaoHits(
   return out;
 }
 
+/// 카카오 주소·장소 검색. Edge Function `kakao-local` 을 거친다 — 카카오 키는 함수 비밀값에만 있다.
 class KakaoLocalClient {
-  KakaoLocalClient({http.Client? httpClient, String? restApiKey})
-    : _http = httpClient ?? http.Client(),
-      _restApiKey = restApiKey;
+  KakaoLocalClient({required this.userId, FunctionsClient? functions})
+    : _functions = functions;
 
-  final http.Client _http;
-  final String? _restApiKey;
-
-  String get _key => (_restApiKey ?? kakaoRestApiKey).trim();
+  /// 로그인한 직원 id. 로그인 전이면 빈 문자열.
+  final String Function() userId;
+  final FunctionsClient? _functions;
 
   Future<List<KakaoPlaceHit>> search(String query) async {
     final q = query.trim();
     if (q.length < 2) return const [];
-    if (_key.isEmpty) {
-      throw StateError('카카오 API 키가 없습니다. 앱을 완전히 종료 후 다시 실행해 주세요.');
+    if (userId().isEmpty) {
+      throw StateError('로그인 정보가 없습니다. 다시 로그인해 주세요.');
     }
     if (kakaoIsAdminAreaQuery(q)) {
       return mergeKakaoHits(await _fetchAddressPages(q));
     }
     final keyword = await _fetch(
-      '/v2/local/search/keyword.json',
+      'keyword',
       q,
       parseKakaoKeywordDocuments,
     );
     final address = await _fetch(
-      '/v2/local/search/address.json',
+      'address',
       q,
       parseKakaoAddressDocuments,
     );
@@ -163,7 +159,7 @@ class KakaoLocalClient {
     final extra = relaxedQ == null
         ? const <KakaoPlaceHit>[]
         : await _fetch(
-            '/v2/local/search/address.json',
+            'address',
             relaxedQ,
             parseKakaoAddressDocuments,
           );
@@ -176,13 +172,13 @@ class KakaoLocalClient {
 
   Future<List<KakaoPlaceHit>> _fetchAddressPages(String query) async {
     final page1 = await _fetch(
-      '/v2/local/search/address.json',
+      'address',
       query,
       parseKakaoAddressDocuments,
     );
     if (page1.length < 15) return page1;
     final page2 = await _fetch(
-      '/v2/local/search/address.json',
+      'address',
       query,
       parseKakaoAddressDocuments,
       page: 2,
@@ -191,28 +187,32 @@ class KakaoLocalClient {
   }
 
   Future<List<KakaoPlaceHit>> _fetch(
-    String path,
+    String type,
     String query,
     List<KakaoPlaceHit> Function(List<dynamic>) parse, {
     int page = 1,
   }) async {
-    final uri = Uri.https('dapi.kakao.com', path, {
-      'query': query,
-      'size': '15',
-      'page': '$page',
-    });
-    final res = await _http.get(
-      uri,
-      headers: {'Authorization': 'KakaoAK $_key'},
-    );
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw StateError('카카오 주소 검색 키가 거부되었습니다.');
+    final functions = _functions ?? Supabase.instance.client.functions;
+    try {
+      final res = await functions.invoke(
+        'kakao-local',
+        body: {
+          'userId': userId(),
+          'type': type,
+          'query': query,
+          'page': page,
+        },
+      );
+      final body = res.data;
+      final docs = body is Map ? body['documents'] : null;
+      return docs is List ? parse(docs) : const [];
+    } on FunctionException catch (e) {
+      final details = e.details;
+      throw StateError(
+        details is Map && details['error'] != null
+            ? details['error'].toString()
+            : '주소 검색에 실패했습니다. (${e.status})',
+      );
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) return const [];
-    final body = jsonDecode(res.body);
-    if (body is! Map) return const [];
-    final docs = body['documents'];
-    if (docs is! List) return const [];
-    return parse(docs);
   }
 }

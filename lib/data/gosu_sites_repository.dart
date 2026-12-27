@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:coad_customer_calls/core/config/env.dart';
 import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_site_rules.dart';
 import 'package:coad_customer_calls/models/gosu_site.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// 홈 · 허브에 보여 줄 홈페이지 문의 건수.
@@ -49,7 +46,10 @@ class GosuSyncResult {
 /// 고수 사이트 홈페이지 문의(coad-gosu-followup 동기화 결과).
 /// 앱은 읽기 + 통화/취소 사유 기록(gosu_site_followups 추가)만 한다.
 class GosuSitesRepository {
-  GosuSitesRepository();
+  GosuSitesRepository({required this.userId});
+
+  /// 로그인한 직원 id. 로그인 전이면 빈 문자열.
+  final String Function() userId;
 
   final SupabaseClient _client = Supabase.instance.client;
 
@@ -206,13 +206,13 @@ class GosuSitesRepository {
         .gte('received_at', _boardSinceIso());
   }
 
-  // ---- 고수 사이트 동기화 (coad-gosu-followup POST /api/sync) ----
+  // ---- 고수 사이트 동기화 (Edge Function gosu-sync → coad-gosu-followup) ----
 
   /// 마지막 동기화가 이보다 오래되면 화면을 열 때 자동으로 동기화한다 (웹과 같은 15분).
   static const Duration autoSyncAfter = Duration(minutes: 15);
   static Future<GosuSyncResult>? _inFlight;
 
-  bool get canSync => gosuSyncToken.isNotEmpty;
+  bool get canSync => userId().isNotEmpty;
 
   /// 고수 사이트에서 지금 가져온다 (보통 20~30초). 이미 돌고 있으면 그 결과를 같이 기다린다.
   Future<GosuSyncResult> syncNow() {
@@ -240,33 +240,31 @@ class GosuSitesRepository {
     if (!canSync) {
       return const GosuSyncResult(
         ok: false,
-        // 직원 화면에 뜨는 문구 — 설정 이름(GOSU_SYNC_TOKEN) 대신 할 일을 알린다.
-        error: '이 앱 버전에서는 고수 새로고침을 쓸 수 없습니다. 앱을 최신으로 업데이트하거나 관리자에게 알려 주세요.',
+        error: '로그인 정보가 없습니다. 다시 로그인해 주세요.',
       );
     }
     try {
-      final res = await http
-          .post(
-            Uri.parse('$gosuFollowupUrl/api/sync'),
-            headers: {'x-sync-token': gosuSyncToken},
-          )
-          .timeout(const Duration(seconds: 75));
-      Map<String, dynamic> body = const {};
-      try {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map) body = Map<String, dynamic>.from(decoded);
-      } catch (_) {}
-      if (res.statusCode == 200 && body['ok'] == true) {
+      final res = await _client.functions
+          .invoke('gosu-sync', body: {'userId': userId()})
+          .timeout(const Duration(seconds: 85));
+      final body = res.data;
+      if (body is Map && body['ok'] == true) {
         return GosuSyncResult(
           ok: true,
           statusChanges: (body['statusChanges'] as num?)?.toInt() ?? 0,
         );
       }
+      return const GosuSyncResult(
+        ok: false,
+        error: '고수에서 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+      );
+    } on FunctionException catch (e) {
+      final details = e.details;
       return GosuSyncResult(
         ok: false,
-        error: res.statusCode == 401
-            ? '고수 새로고침 권한이 없습니다. 관리자에게 알려 주세요. (401)'
-            : '고수에서 가져오지 못했습니다. 잠시 후 다시 시도해 주세요. (${res.statusCode})',
+        error: details is Map && details['error'] != null
+            ? details['error'].toString()
+            : '고수에서 가져오지 못했습니다. 잠시 후 다시 시도해 주세요. (${e.status})',
       );
     } on TimeoutException {
       return const GosuSyncResult(

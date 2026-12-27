@@ -5,7 +5,6 @@ import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
 import 'package:coad_customer_calls/core/utils/region_branch.dart';
 import 'package:coad_customer_calls/core/utils/support_map_distance.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
-import 'package:coad_customer_calls/data/kakao_local_client.dart';
 import 'package:coad_customer_calls/data/support_call_log_repository.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_reception_list_screen.dart';
 import 'package:coad_customer_calls/features/customer_support/customer_support_widgets.dart';
@@ -44,7 +43,7 @@ class _Pin {
 
 class _SupportSitesMapScreenState extends ConsumerState<SupportSitesMapScreen> {
   final _map = MapController();
-  final _kakao = KakaoLocalClient();
+  late final _kakao = ref.read(kakaoLocalClientProvider);
   List<_Pin> _pins = const [];
   bool _loading = true;
   Object? _error;
