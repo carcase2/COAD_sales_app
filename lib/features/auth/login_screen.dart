@@ -143,7 +143,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           const SizedBox(height: 20),
                           Text(
-                            'COAD 영업',
+                            'COAD 영업부',
                             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                                   color: scheme.onPrimary,
                                   fontWeight: FontWeight.w800,

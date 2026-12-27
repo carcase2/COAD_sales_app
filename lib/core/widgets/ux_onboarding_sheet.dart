@@ -26,7 +26,7 @@ Future<void> showUxOnboardingIfNeeded(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'COAD 영업 사용 안내',
+                'COAD 영업부 사용 안내',
                 style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
