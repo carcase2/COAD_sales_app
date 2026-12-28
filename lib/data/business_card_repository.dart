@@ -2,6 +2,7 @@ import 'package:coad_customer_calls/core/network/api_exception.dart';
 import 'package:coad_customer_calls/core/utils/admin_permissions.dart';
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
 import 'package:coad_customer_calls/core/utils/phone_validation.dart';
+import 'package:coad_customer_calls/core/utils/search_words.dart';
 import 'package:coad_customer_calls/models/app_user.dart';
 import 'package:coad_customer_calls/models/business_card.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -296,24 +297,9 @@ class BusinessCardRepository {
 
     final q = query.trim();
     if (q.isEmpty) return request;
-    final like = '%${_sanitizeSearch(q)}%';
-    final digits = normalizePhoneDigits(q);
     // 메모·노트는 business_card_comments 에 있어 search_text 에 없다 — 본문이 맞는 명함 id를 더한다.
-    final memoOr = memoIds.isEmpty ? '' : ',id.in.(${memoIds.join(',')})';
-    if (digits.length >= 4) {
-      return request.or(
-        'search_text.ilike.$like,'
-        'mobile_phone.ilike.%$digits%,'
-        'office_phone.ilike.%$digits%,'
-        'fax_phone.ilike.%$digits%,'
-        'address.ilike.$like'
-        '$memoOr',
-      );
-    }
-    if (memoOr.isNotEmpty) {
-      return request.or('search_text.ilike.$like$memoOr');
-    }
-    return request.ilike('search_text', like);
+    final or = businessCardSearchOr(q, memoIds: memoIds);
+    return or == null ? request : request.or(or);
   }
 
   /// 메모(댓글) 본문이 [like] 에 맞는 명함 id. 공개 범위는 명함 쪽 필터가 다시 거른다.

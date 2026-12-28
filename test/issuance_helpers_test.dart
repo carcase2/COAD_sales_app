@@ -47,4 +47,28 @@ void main() {
       '날짜 없음',
     );
   });
+
+  group('이번 요청 금액', () {
+    IssuanceRequestRow request({Map<String, dynamic>? issue, Object? pct}) =>
+        IssuanceRequestRow(
+          master: {'id': '1', 'total_amount': 6050000, 'percentage': pct},
+          issue: issue,
+          domain: IssuanceDomain.taxInvoice,
+          kind: IssuanceRowKind.request,
+        );
+
+    test('일부 요청은 계산서 총액 × 요청 비율 — 이력에 적힌 금액은 쓰지 않는다', () {
+      final row = request(
+        issue: const {'percentage': 50, 'issued_total_amount': 6050000},
+      );
+      expect(row.isPartialAmountRequest, isTrue);
+      expect(row.requestTotal, 3025000);
+    });
+
+    test('이력이 없으면 계산서 비율, 비율도 없으면 전체', () {
+      expect(request(pct: 30).requestTotal, 1815000);
+      expect(request().requestTotal, 6050000);
+      expect(request().isPartialAmountRequest, isFalse);
+    });
+  });
 }

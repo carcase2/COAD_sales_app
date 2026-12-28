@@ -1,6 +1,33 @@
 import 'package:coad_customer_calls/models/shutter_models.dart';
 import 'package:intl/intl.dart';
 
+/// 스라트 종류 하나의 부품 (비교표 한 칸).
+class ShutterPartsSpec {
+  const ShutterPartsSpec({
+    required this.label,
+    required this.maker,
+    required this.isInsulated,
+    required this.slatMm,
+    required this.weightKg,
+    required this.rollPipe,
+    required this.motor,
+    required this.power,
+    required this.boxSize,
+    required this.bracket,
+  });
+
+  final String label;
+  final String maker;
+  final bool isInsulated;
+  final int slatMm;
+  final double weightKg;
+  final String rollPipe;
+  final String motor;
+  final String power;
+  final String boxSize;
+  final String bracket;
+}
+
 /// 셔터 견적 계산 — COAD_home `ShutterEstimatorWizard` + `shutterBoxBracketRules` 와 동일 규칙.
 class ShutterCalculator {
   static const int minBucket = 2000;
@@ -121,19 +148,26 @@ class ShutterCalculator {
     return inch == null ? '별도 문의' : '$inch인치 롤파이프';
   }
 
+  /// 무게(kg) 상한 → 모터 (정격의 90%, 안전 마진 10%). 견적 계산과 선정 기준표가 함께 쓴다.
+  static const List<(double, String)> motorByWeight = [
+    (270, 'KEM-300'),
+    (360, 'KEM-400'),
+    (450, 'KEM-500'),
+    (540, 'KEM-600'),
+    (720, 'KEM-800'),
+    (900, 'KEM-1000'),
+    (1080, 'KEM-1200'),
+    (1350, 'KEM-1500'),
+    (1620, 'KEM-1800'),
+    (1800, 'KEM-2000'),
+  ];
+
   /// 무게 → 모터 (안전 마진 10%, coad_home 동일).
   static String selectMotorModel(double weightKg) {
     if (weightKg <= 0) return '';
-    if (weightKg <= 270) return 'KEM-300';
-    if (weightKg <= 360) return 'KEM-400';
-    if (weightKg <= 450) return 'KEM-500';
-    if (weightKg <= 540) return 'KEM-600';
-    if (weightKg <= 720) return 'KEM-800';
-    if (weightKg <= 900) return 'KEM-1000';
-    if (weightKg <= 1080) return 'KEM-1200';
-    if (weightKg <= 1350) return 'KEM-1500';
-    if (weightKg <= 1620) return 'KEM-1800';
-    if (weightKg <= 1800) return 'KEM-2000';
+    for (final (max, model) in motorByWeight) {
+      if (weightKg <= max) return model;
+    }
     return '문의';
   }
 
@@ -324,6 +358,54 @@ class ShutterCalculator {
     if (isInsulated && heightMm > (wide ? 6500 : 7000) + bump) return '855*700';
     if (!isInsulated && heightMm > (wide ? 7999 : 8999)) return '855*700';
     return '650*505';
+  }
+
+  /// 같은 개구 크기에서 일반·단열 22mm·단열 20mm 부품 비교 — coad_home `getShutterPartsComparison`.
+  static List<ShutterPartsSpec> partsComparison(
+    double widthMm,
+    double heightMm,
+  ) {
+    ShutterPartsSpec spec(String label, String maker, ShutterType type, int mm) {
+      final weightKg = calculateWeight(
+        widthMm,
+        heightMm,
+        type,
+        insulatedSlatMm: mm,
+      );
+      final insulated = isInsulatedType(type);
+      final motor = selectEffectiveMotorModel(weightKg, widthMm);
+      return ShutterPartsSpec(
+        label: label,
+        maker: maker,
+        isInsulated: insulated,
+        slatMm: mm,
+        weightKg: weightKg,
+        rollPipe: getRollPipeType(widthMm, weightKg).replaceAll(' 롤파이프', ''),
+        motor: motor,
+        power: motorPowerByModel(motor),
+        boxSize: getShutterBoxSize(
+          isInsulated: insulated,
+          heightMm: heightMm,
+          weightKg: weightKg,
+          widthMm: widthMm,
+          insulatedSlatMm: mm,
+        ),
+        bracket: getBracketType(
+          isInsulated: insulated,
+          heightMm: heightMm,
+          widthMm: widthMm,
+          weightKg: weightKg,
+          insulatedSlatMm: mm,
+        ),
+      );
+    }
+
+    const insulated = ShutterType.doubleExtrusionInsulated;
+    return [
+      spec('일반', '공통', ShutterType.doubleExtrusion, insulatedSlat22Mm),
+      spec('단열 22mm', '비와이메탈·그 외', insulated, insulatedSlat22Mm),
+      spec('단열 20mm', '명진', insulated, insulatedSlat20Mm),
+    ];
   }
 
   static int toGridBucket(double value) {

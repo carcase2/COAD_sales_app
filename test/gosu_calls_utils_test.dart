@@ -62,10 +62,29 @@ void main() {
     expect(isGosuActiveFollowUp(_call(source: 'appsheet')), isTrue);
     expect(isGosuAwaitingFirstFollowUp(_call(source: 'appsheet')), isFalse);
     expect(isGosuActiveFollowUp(_call(followUpContent: '안내함')), isTrue);
-    expect(
-      isGosuActiveFollowUp(_call(nextScheduledDate: '2026-09-01')),
-      isTrue,
-    );
+  });
+
+  test('접수하면서 1차 예정일을 적어도 접수 상태이고 달력에 보인다', () {
+    final row = _call(nextScheduledDate: '2026-12-29');
+    expect(isGosuAwaitingFirstFollowUp(row), isTrue);
+    expect(isGosuActiveFollowUp(row), isFalse);
+    expect(gosuWorkflowStatusLabel(row), kGosuStatusReceived);
+    expect(isGosuCalendarScheduled(row), isTrue);
+  });
+
+  test('1차 예정일은 필수, 간단 문의는 비워도 된다', () {
+    String? check(String? date, {bool close = false}) =>
+        validateGosuFirstFollowUpDate(
+          date: date,
+          closeImmediately: close,
+          todayYmd: '2026-12-28',
+        );
+    expect(check(null), isNotNull);
+    expect(check(' '), isNotNull);
+    expect(check('2026-12-27'), isNotNull);
+    expect(check('2026-12-28'), isNull);
+    expect(check('2026-12-29'), isNull);
+    expect(check(null, close: true), isNull);
   });
 
   test('종료 건은 달력에서 제외', () {

@@ -1,6 +1,7 @@
 import 'package:coad_customer_calls/core/network/api_exception.dart';
 import 'package:coad_customer_calls/core/utils/admin_permissions.dart';
 import 'package:coad_customer_calls/core/utils/business_card_permissions.dart';
+import 'package:coad_customer_calls/core/utils/search_words.dart';
 import 'package:coad_customer_calls/models/app_user.dart';
 import 'package:coad_customer_calls/models/business_license.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -51,10 +52,8 @@ class BusinessLicenseRepository {
     if (filter == BusinessLicenseListFilter.inactive) {
       r = r.inFilter('nts_status', const ['suspended', 'closed']);
     }
-    final words = query
-        .toLowerCase()
-        .replaceAll(RegExp(r'[,()%]'), ' ')
-        .split(RegExp(r'\s+'))
+    final words = searchQueryWords(query)
+        .map((w) => w.toLowerCase().replaceAll(RegExp(r'[,()%]'), ''))
         .where((w) => w.isNotEmpty);
     for (final w in words) {
       r = r.ilike('search_text', '%$w%');

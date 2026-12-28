@@ -388,13 +388,22 @@ class GosuSalesCallsRepository {
     List<String> images = const [],
     bool closeImmediately = false,
     String closeNote = '',
+
+    /// 1차 팔로업 예정일 (yyyy-MM-dd). 간단 문의로 바로 종료할 때만 비울 수 있다.
+    String? firstFollowUpDate,
   }) async {
     if (customerPhone.trim().isEmpty || inquiryContent.trim().isEmpty) {
       throw ApiException('연락처와 문의 내용은 필수입니다.');
     }
     if (closeImmediately && closeNote.trim().isEmpty) {
-      throw ApiException('종료 접수 시 처리·안내 내용을 입력해주세요.');
+      throw ApiException('간단 문의로 종료할 때는 처리·안내 내용을 입력해주세요.');
     }
+    final dateError = validateGosuFirstFollowUpDate(
+      date: firstFollowUpDate,
+      closeImmediately: closeImmediately,
+      todayYmd: todayYmdSeoul(),
+    );
+    if (dateError != null) throw ApiException(dateError);
     final assigned = formatGosuAssignees(parseGosuAssignees(assignedTo));
     final assigneeError = validateGosuAssignees(assigned);
     if (assigneeError != null) throw ApiException(assigneeError);
@@ -433,7 +442,9 @@ class GosuSalesCallsRepository {
                 : kGosuProgressOpen,
             'follow_up_content': closeImmediately ? closeNote.trim() : null,
             'call_stage': closeImmediately ? 1 : 0,
-            'next_scheduled_date': null,
+            'next_scheduled_date': closeImmediately
+                ? null
+                : firstFollowUpDate!.trim(),
             'source': 'app',
           })
           .select()

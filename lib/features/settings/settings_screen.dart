@@ -391,8 +391,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
           _buildNotifyToggle(
-            title: '대구지사 일정 알림',
-            subtitle: '대구지사 일정 등록·변경 알림을 받습니다.',
+            title: '영남지사 일정 알림',
+            subtitle: '영남지사 일정 등록·변경 알림을 받습니다.',
             value: _notifyDaeguSchedule,
             onChanged: (v) {
               setState(() => _notifyDaeguSchedule = v);

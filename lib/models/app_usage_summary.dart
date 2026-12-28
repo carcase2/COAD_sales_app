@@ -191,7 +191,7 @@ String appUsageTabLabel(String key) {
     case 'general_schedule':
       return '본사일반';
     case 'daegu_schedule':
-      return '대구지사';
+      return '영남지사';
     case 'customer_support':
       return '고객지원팀';
     case 'mail':

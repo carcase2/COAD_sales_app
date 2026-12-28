@@ -35,7 +35,8 @@ class AppUser {
   bool get isDaeguBranch {
     if ((branchId ?? '').trim() == _daeguBranchId) return true;
     final n = (branchName ?? '').trim();
-    return n == '대구지사' || n == '대구' || n.contains('대구');
+    // 대구지사는 영남지사로 이름이 바뀌었다 (예전 이름도 그대로 알아본다).
+    return n.contains('영남') || n.contains('대구');
   }
 
   /// 부서 영업 + 지사 본사 (박정훈·김인엽·이상호·이상수)
@@ -45,10 +46,16 @@ class AppUser {
     return group == '영업' && isHqBranch;
   }
 
-  /// 부서 영업 + 지사 대구 + 직책 지사장
+  /// 지사 책임자 직책 — 센터장은 지사장과 같은 권한 (인트라넷 `isBranchHeadTitle`).
+  bool get isBranchHead {
+    final t = title?.trim();
+    return t == '지사장' || t == '센터장';
+  }
+
+  /// 부서 영업 + 지사 영남(대구) + 직책 지사장·센터장
   bool get isSalesDaeguBranchManager {
     return (groupName?.trim() == '영업') &&
-        (title?.trim() == '지사장') &&
+        isBranchHead &&
         isDaeguBranch;
   }
 
