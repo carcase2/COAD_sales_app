@@ -120,6 +120,16 @@ void main() {
     expect(can('센터장', '중부지사'), isFalse);
   });
 
+  test('canAccessDaeguSchedule — 영남 지사장·센터장은 부서와 상관없이 허용', () {
+    bool can(String title, String branch) => canAccessDaeguSchedule(
+      _user(groupName: '기술센터', title: title, branchName: branch),
+    );
+    expect(can('센터장', '영남지사'), isTrue);
+    expect(can('지사장', '영남지사'), isTrue);
+    expect(can('팀원', '영남지사'), isFalse);
+    expect(can('센터장', '호남지사'), isFalse);
+  });
+
   test('canAccessDaeguSchedule — 그 외 그룹 거부', () {
     expect(canAccessDaeguSchedule(_user(groupName: '본사영업')), isFalse);
     expect(canAccessDaeguSchedule(_user(groupName: '대구지사')), isFalse);

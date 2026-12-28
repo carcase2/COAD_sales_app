@@ -47,7 +47,7 @@ extension ScheduleBranchX on ScheduleBranch {
         ScheduleBranch.headOffice =>
           '본사일반은 본사 영업·관리자만 이용할 수 있습니다.',
         ScheduleBranch.daegu =>
-          '영남지사 일정은 관리자 또는 영업 영남 지사장·센터장만 이용할 수 있습니다.',
+          '영남지사 일정은 관리자 또는 영남지사 지사장·센터장만 이용할 수 있습니다.',
       };
 
   /// `schedule_notification_log.branch` 값.
@@ -84,7 +84,7 @@ extension ScheduleBranchX on ScheduleBranch {
     if (this == ScheduleBranch.headOffice && user.isHqSales) {
       return true;
     }
-    if (this == ScheduleBranch.daegu && user.isSalesDaeguBranchManager) {
+    if (this == ScheduleBranch.daegu && user.isDaeguBranchHead) {
       return true;
     }
     final group = user.groupName?.trim();

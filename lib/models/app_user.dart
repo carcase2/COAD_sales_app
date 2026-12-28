@@ -52,12 +52,9 @@ class AppUser {
     return t == '지사장' || t == '센터장';
   }
 
-  /// 부서 영업 + 지사 영남(대구) + 직책 지사장·센터장
-  bool get isSalesDaeguBranchManager {
-    return (groupName?.trim() == '영업') &&
-        isBranchHead &&
-        isDaeguBranch;
-  }
+  /// 영남(대구)지사 지사장·센터장 — 부서는 보지 않는다. 센터장은 기술센터 소속이다
+  /// (인트라넷 `isDaeguScheduleAdmin`).
+  bool get isDaeguBranchHead => isBranchHead && isDaeguBranch;
 
   /// 헤더·서랍: `본사, 팀원`
   String get branchTitleLabel {
