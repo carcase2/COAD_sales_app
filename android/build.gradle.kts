@@ -32,6 +32,16 @@ subprojects {
     }
 }
 
+// 윈도우: 프로젝트(D:)와 pub 캐시(C:)의 드라이브가 다르면 Kotlin 증분 컴파일이
+// "different roots" 오류로 실패한다. 윈도우에서만 끈다 (맥은 그대로).
+if (System.getProperty("os.name").startsWith("Windows")) {
+    // Kotlin 플러그인이 작업을 만들며 값을 다시 켜므로, 실행 직전에 끈다.
+    gradle.taskGraph.whenReady {
+        allTasks.filterIsInstance<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>()
+            .forEach { it.incremental = false }
+    }
+}
+
 subprojects {
     project.evaluationDependsOn(":app")
 }

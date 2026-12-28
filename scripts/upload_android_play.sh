@@ -50,10 +50,22 @@ echo "버전: v$VER ($BUILD) → 트랙 $TRACK"
 
 # Android Studio에 든 Java 25는 Gradle의 Kotlin 스크립트 컴파일이 못 읽는다. Java 21로 빌드.
 JAVA21=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+# 윈도우(Git Bash): Flutter 에 Java 17 이 잡혀 있으면 lint 가 죽는다. 설치된 JDK 21 로 빌드.
+WIN_JAVA21=""
+case "$(uname -s)" in
+  MINGW* | MSYS*)
+    for d in "/c/Program Files/Microsoft"/jdk-21*; do
+      [[ -x "$d/bin/java.exe" ]] && WIN_JAVA21=$(cygpath -d "$d")
+    done
+    [[ -n "$WIN_JAVA21" ]] || echo "주의: JDK 21 이 없습니다. Java 17 로는 빌드가 실패할 수 있습니다." >&2
+    ;;
+esac
 if [[ $SKIP_BUILD -eq 0 ]]; then
   dart tool/make_app_env.dart
   if [[ -d "$JAVA21" ]]; then
     GRADLE_OPTS="-Dorg.gradle.java.home=$JAVA21" flutter build appbundle --release
+  elif [[ -n "$WIN_JAVA21" ]]; then
+    GRADLE_OPTS="-Dorg.gradle.java.home=$WIN_JAVA21" flutter build appbundle --release
   else
     flutter build appbundle --release
   fi
