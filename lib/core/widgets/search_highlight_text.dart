@@ -1,3 +1,4 @@
+import 'package:coad_customer_calls/core/utils/search_words.dart';
 import 'package:flutter/material.dart';
 
 class SearchHighlightText extends StatelessWidget {
@@ -100,8 +101,7 @@ bool searchTextMatches(String text, String query) =>
 
 /// 일반 부분 일치 + 전화번호처럼 하이픈이 달라도 숫자열 일치.
 List<(int, int)> searchHighlightRanges(String text, String query) {
-  final words =
-      query.trim().split(_spaceRe).where((w) => w.isNotEmpty).toList();
+  final words = searchQueryWords(query);
   if (words.isEmpty || text.isEmpty) return const [];
 
   final raw = <(int, int)>[];
@@ -153,5 +153,4 @@ List<(int, int)> _digitMatchRanges(String text, String digits) {
   return out;
 }
 
-final _spaceRe = RegExp(r'\s+');
 final _nonDigitRe = RegExp(r'\D');

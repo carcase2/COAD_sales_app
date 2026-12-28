@@ -40,6 +40,21 @@ class AuthRepository {
     }
   }
 
+  /// 저장된 로그인으로 열었을 때, 그 사이 사용 중지된 계정인지 확인한다.
+  /// 조회가 실패하면 쓰던 사람을 내보내지 않는다 (false).
+  Future<bool> isDeactivated(String userId) async {
+    try {
+      final row = await Supabase.instance.client
+          .from('users')
+          .select('is_active')
+          .eq('id', userId)
+          .maybeSingle();
+      return row != null && row['is_active'] == false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 비밀번호 비교는 서버 RPC `app_login`(bcrypt)에서 한다.
   /// 서버에 아직 함수가 없을 때(마이그레이션 적용 전)만 예전 방식으로 조회한다.
   Future<Map<String, dynamic>?> _fetchLoginRow(

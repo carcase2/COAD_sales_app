@@ -4,7 +4,7 @@ import 'package:coad_customer_calls/models/app_user.dart';
 /// 본사일반 메뉴 — 본사영업·관리자, 또는 영업+본사.
 const kGeneralScheduleAllowedGroupNames = ['본사영업', '관리자'];
 
-/// 대구지사 일정 메뉴 — 대구지사장·관리자, 또는 영업+대구+지사장.
+/// 영남지사(대구) 일정 메뉴 — 대구지사장·관리자 그룹, 또는 영업+영남+지사장·센터장.
 const kDaeguScheduleAllowedGroupNames = ['대구지사장', '관리자'];
 
 /// 본사일반 화면·메뉴에 표시하는 테스트 안내.

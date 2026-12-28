@@ -16,6 +16,7 @@ import 'package:coad_customer_calls/features/quoter/quoter_size_input.dart';
 import 'package:coad_customer_calls/features/quoter/shutter_calculator.dart';
 import 'package:coad_customer_calls/features/quoter/shutter_estimate_notice.dart';
 import 'package:coad_customer_calls/features/quoter/shutter_quick_estimate.dart';
+import 'package:coad_customer_calls/features/quoter/shutter_parts_tables.dart';
 import 'package:coad_customer_calls/features/quoter/similar_estimates_notifier.dart';
 import 'package:coad_customer_calls/features/quoter/shutter_size_quote.dart';
 import 'package:coad_customer_calls/features/unit_price/size_quote_product_pick.dart';
@@ -3018,7 +3019,30 @@ class _QuoterScreenState extends ConsumerState<QuoterScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        if (_selectedType != ShutterType.fireSteel &&
+                            _selectedType != ShutterType.fireScreen) ...[
+                          const SizedBox(height: 12),
+                          ShutterPartsComparisonTable(
+                            widthMm: result.input.widthMm,
+                            heightMm: result.input.heightMm,
+                            isInsulated: insulated,
+                            slatMm: slatMm,
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                unawaited(showShutterCriteriaSheet(ctx)),
+                            icon: const Icon(
+                              Icons.table_chart_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('선정 기준표'),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
                         Text(
                           insulated
                               ? '단열(22mm)는 비와이메탈, 단열(20mm)는 명진입니다. '

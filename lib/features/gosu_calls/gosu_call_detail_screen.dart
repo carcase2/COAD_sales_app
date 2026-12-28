@@ -299,7 +299,7 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
     final current = DateTime.tryParse(row.followCalendarDateKey);
     final picked = await showDatePicker(
       context: context,
-      helpText: '다음 팔로업 예정일',
+      helpText: _followDueTitle(row),
       initialDate: current == null || current.isBefore(today) ? today : current,
       firstDate: today,
       lastDate: DateTime(2035),
@@ -329,12 +329,16 @@ class _GosuCallDetailScreenState extends ConsumerState<GosuCallDetailScreen> {
     }
   }
 
+  /// 접수만 된 건이면 '1차 팔로업 예정일', 그 뒤로는 '다음 팔로업 예정일'.
+  String _followDueTitle(GosuSalesCall row) =>
+      isGosuAwaitingFirstFollowUp(row) ? '1차 팔로업 예정일' : '다음 팔로업 예정일';
+
   Widget _followDueCard(ColorScheme scheme, GosuSalesCall row) {
     final hasDate = isGosuCalendarScheduled(row);
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel(scheme, '다음 팔로업 예정일'),
+        _sectionLabel(scheme, _followDueTitle(row)),
         GosuFollowDueLine(row: row, showLast: false),
       ],
     );

@@ -3,10 +3,11 @@ import 'package:coad_customer_calls/models/gosu_sales_call.dart';
 
 int gosuCallStageOf(GosuSalesCall row) => row.callStage;
 
+/// 팔로업이 한 번이라도 시작됐는지.
+/// 예정일은 접수하면서도 적으므로(1차 팔로업 예정일) 시작 여부로 보지 않는다 (인트라넷과 같음).
 bool isGosuFollowUpStarted(GosuSalesCall row) {
   if (gosuCallStageOf(row) >= 1) return true;
   if ((row.followUpContent ?? '').trim().isNotEmpty) return true;
-  if ((row.nextScheduledDate ?? '').trim().isNotEmpty) return true;
   if (row.callHistory.isNotEmpty) return true;
   if (row.source == 'appsheet') return true;
   return false;
@@ -175,6 +176,21 @@ String toggleGosuAssignee(
 String? validateGosuAssignees(String? value) {
   if (parseGosuAssignees(value).isEmpty) {
     return '담당자는 1명 이상 선택해야 합니다.';
+  }
+  return null;
+}
+
+/// 접수 등록 때 1차 팔로업 예정일 확인. 간단 문의(접수와 동시에 종료)는 날짜를 보지 않는다.
+String? validateGosuFirstFollowUpDate({
+  required String? date,
+  required bool closeImmediately,
+  required String todayYmd,
+}) {
+  if (closeImmediately) return null;
+  final ymd = (date ?? '').trim();
+  if (ymd.isEmpty) return '1차 팔로업 예정일을 입력해주세요.';
+  if (ymd.compareTo(todayYmd) < 0) {
+    return '1차 팔로업 예정일이 지난 날짜입니다. 오늘 이후로 다시 고르세요.';
   }
   return null;
 }

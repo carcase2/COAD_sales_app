@@ -2034,7 +2034,7 @@ class _ScheduleBranchSwitch extends StatelessWidget {
           ButtonSegment(
             value: ScheduleBranch.daegu,
             icon: Icon(Icons.apartment_rounded, size: 18),
-            label: Text('대구지사'),
+            label: Text('영남지사'),
           ),
         ],
         selected: {branch},

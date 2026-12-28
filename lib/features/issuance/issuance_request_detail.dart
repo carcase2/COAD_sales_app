@@ -328,7 +328,13 @@ void showIssuanceRequestDetail(BuildContext context, IssuanceRequestRow row) {
       kv('종사업자번호', textOf('customer_registration_number'), copyable: true),
       kv('항목 구분', textOf('item_type')),
       kv('품목명', textOf('item_name')),
-      kv('총액', formatWon(textOf('total_amount')), copyable: true),
+      if (row.isPartialAmountRequest)
+        kv('이번 요청 금액', formatWon('${row.requestTotal}'), copyable: true),
+      kv(
+        row.isPartialAmountRequest ? '계산서 전체 금액' : '총액',
+        formatWon(textOf('total_amount')),
+        copyable: true,
+      ),
       kv('발행 퍼센트', '${textOf('percentage')}%'),
       if (row.isPartial) kv('남은 발급', '${row.remainingPct.round()}%'),
       if (row.isLeftoverRequest) ...[

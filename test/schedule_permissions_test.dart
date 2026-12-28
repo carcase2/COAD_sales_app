@@ -109,6 +109,17 @@ void main() {
     );
   });
 
+  test('canAccessDaeguSchedule — 바뀐 이름 영남지사·센터장도 허용', () {
+    bool can(String title, String branch) => canAccessDaeguSchedule(
+      _user(groupName: '영업', title: title, branchName: branch),
+    );
+    expect(can('지사장', '영남지사'), isTrue);
+    expect(can('센터장', '영남지사'), isTrue);
+    expect(can('센터장', '대구지사'), isTrue);
+    expect(can('팀원', '영남지사'), isFalse);
+    expect(can('센터장', '중부지사'), isFalse);
+  });
+
   test('canAccessDaeguSchedule — 그 외 그룹 거부', () {
     expect(canAccessDaeguSchedule(_user(groupName: '본사영업')), isFalse);
     expect(canAccessDaeguSchedule(_user(groupName: '대구지사')), isFalse);
@@ -129,7 +140,7 @@ void main() {
 
   test('ScheduleBranch titles and tables', () {
     expect(ScheduleBranch.headOffice.title, '본사일반');
-    expect(ScheduleBranch.daegu.title, '대구지사');
+    expect(ScheduleBranch.daegu.title, '영남지사');
     expect(ScheduleBranch.headOffice.scheduleTable, 'sales_schedule');
     expect(ScheduleBranch.daegu.scheduleTable, 'sales_schedule_daegu');
     expect(ScheduleBranch.daegu.slotsTable, 'schedule_slots_daegu');

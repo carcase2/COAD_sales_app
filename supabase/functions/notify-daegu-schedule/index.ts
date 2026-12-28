@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { GoogleAuth } from 'https://esm.sh/google-auth-library@9'
 
-/** 앱 권한과 동일: 대구지사장·관리자 그룹, 영업+대구+지사장 (+ role=admin) */
+/** 앱 권한과 동일: 대구지사장·관리자 그룹, 영업+영남(대구)+지사장·센터장 (+ role=admin) */
 const ALLOWED_GROUP_NAMES = ['대구지사장', '관리자']
 
 type PushUser = {
@@ -36,7 +36,7 @@ function actionTitle(
     default:
       label = '일정'
   }
-  return site ? `[대구지사] ${label} · ${site}` : `[대구지사] ${label}`
+  return site ? `[영남지사] ${label} · ${site}` : `[영남지사] ${label}`
 }
 
 function buildBody(scheduleData: Record<string, unknown>): string {
@@ -52,7 +52,7 @@ function buildBody(scheduleData: Record<string, unknown>): string {
     site ? `현장: ${site}` : '',
     user && start ? `입력: ${user} · ${start}` : user ? `입력: ${user}` : '',
   ].filter(Boolean)
-  return parts.join('\n') || '대구지사 일정이 변경되었습니다.'
+  return parts.join('\n') || '영남지사 일정이 변경되었습니다.'
 }
 
 /** FCM data 필드용 — 줄바꿈 유지. */
@@ -61,7 +61,7 @@ function buildDataBody(body: string): string {
 }
 
 /**
- * 대구지사 FCM — 대구지사장·관리자 그룹, 영업+대구+지사장, role=admin
+ * 영남지사(대구) FCM — 대구지사장·관리자 그룹, 영업+영남(대구)+지사장·센터장, role=admin
  * users.fcm_token 유무와 무관 (기기별 토큰은 user_push_tokens에서 조회)
  */
 async function resolveDaeguSchedulePushRecipients(
@@ -86,8 +86,8 @@ async function resolveDaeguSchedulePushRecipients(
     const branchName = (branch?.name ?? '').toString().trim()
     const isSalesDaeguManager =
       groupName === '영업' &&
-      title === '지사장' &&
-      (branchCode === 'daegu' || branchName.includes('대구'))
+      (title === '지사장' || title === '센터장') &&
+      (branchCode === 'daegu' || branchName.includes('영남') || branchName.includes('대구'))
     const allowed =
       role === 'admin' ||
       ALLOWED_GROUP_NAMES.includes(groupName) ||

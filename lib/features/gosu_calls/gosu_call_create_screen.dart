@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:coad_customer_calls/core/constants/gosu_appsheet.dart';
 import 'package:coad_customer_calls/core/utils/attachment_utils.dart';
 import 'package:coad_customer_calls/core/utils/business_card_image.dart';
+import 'package:coad_customer_calls/core/utils/date_seoul.dart';
 import 'package:coad_customer_calls/core/utils/gosu_calls_utils.dart';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/utils/launcher_utils.dart';
@@ -15,6 +16,7 @@ import 'package:coad_customer_calls/features/customer_support/reception_kind_she
 import 'package:coad_customer_calls/features/business_cards/business_card_capture.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_call_detail_screen.dart';
 import 'package:coad_customer_calls/features/gosu_calls/gosu_choice_chip.dart';
+import 'package:coad_customer_calls/features/gosu_calls/gosu_follow_date_field.dart';
 import 'package:coad_customer_calls/features/home/home_navigation.dart';
 import 'package:coad_customer_calls/features/sales_calls/master_data_provider.dart';
 import 'package:coad_customer_calls/features/sales_calls/widgets/image_editor_screen.dart';
@@ -60,6 +62,9 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
   String? _regionId;
   bool _submitting = false;
   bool _closeImmediately = false;
+
+  /// 1차 팔로업 예정일 (yyyy-MM-dd). 간단 문의로 바로 종료하는 건은 보내지 않는다.
+  String? _firstFollowUpDate;
   final List<String> _uploadedImageUrls = [];
   bool _uploadBusy = false;
   bool _aiBusy = false;
@@ -191,6 +196,7 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
       _nameCtrl.text.trim().isNotEmpty ||
       _phoneCtrl.text.trim().isNotEmpty ||
       _inquiryCtrl.text.trim().isNotEmpty ||
+      _firstFollowUpDate != null ||
       _uploadedImageUrls.isNotEmpty;
 
   Future<bool> _confirmDiscard() async {
@@ -448,8 +454,19 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
     }
     if (_closeImmediately && _closeNoteCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('종료 접수 시 처리·안내 내용을 입력해주세요.')),
+        const SnackBar(content: Text('간단 문의로 종료할 때는 처리·안내 내용을 입력해주세요.')),
       );
+      return;
+    }
+    final dateError = validateGosuFirstFollowUpDate(
+      date: _firstFollowUpDate,
+      closeImmediately: _closeImmediately,
+      todayYmd: todayYmdSeoul(),
+    );
+    if (dateError != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(dateError)));
       return;
     }
     setState(() => _submitting = true);
@@ -500,6 +517,7 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
             images: _uploadedImageUrls,
             closeImmediately: _closeImmediately,
             closeNote: _closeNoteCtrl.text,
+            firstFollowUpDate: _firstFollowUpDate,
           );
       unawaited(
         NotificationService.invokeGosuReceptionPush(
@@ -773,13 +791,19 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
               onRemoveAt: (i) => setState(() => _uploadedImageUrls.removeAt(i)),
             ),
             const SizedBox(height: 12),
+            if (!_closeImmediately)
+              GosuFollowDateField(
+                label: '1차 팔로업 예정일 *',
+                value: _firstFollowUpDate,
+                onChanged: (ymd) => setState(() => _firstFollowUpDate = ymd),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
-                '접수 후 종료',
+                '간단 문의 — 접수와 동시에 종료',
                 style: TextStyle(fontWeight: FontWeight.w800),
               ),
-              subtitle: const Text('단순 안내로 바로 종결'),
+              subtitle: const Text('전화로 마무리된 건입니다. 예정일 없이 바로 종료로 저장됩니다.'),
               value: _closeImmediately,
               activeThumbColor: Colors.white,
               activeTrackColor: accent,
@@ -790,7 +814,7 @@ class _GosuCallCreateScreenState extends ConsumerState<GosuCallCreateScreen> {
                 controller: _closeNoteCtrl,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(labelText: '종료 안내 내용 *'),
+                decoration: const InputDecoration(labelText: '처리·안내 내용 *'),
               ),
             const SizedBox(height: 20),
             FilledButton(

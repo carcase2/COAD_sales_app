@@ -567,4 +567,26 @@ void main() {
       expect(ShutterCalculator.getRollPipeType(0, 200), '');
     });
   });
+
+  group('일반·단열 부품 비교 (인트라넷과 같은 값)', () {
+    test('5000×3600', () {
+      final [general, i22, i20] = ShutterCalculator.partsComparison(5000, 3600);
+      List<Object> v(ShutterPartsSpec s) => [
+        s.weightKg,
+        s.rollPipe,
+        s.motor,
+        s.boxSize,
+        s.bracket,
+      ];
+      expect(v(general), [209.1, '5인치', 'KEM-300', '700*555', 'KEM-500, 주문형 브라켓']);
+      expect(v(i22), [313.7, '5인치', 'KEM-400', '700*555', 'KEM-500B']);
+      expect(v(i20), [355.5, '5인치', 'KEM-400', '700*555', 'KEM-500, KEM-600, 주문형 브라켓']);
+    });
+
+    test('8인치 이상이면 모터를 한 단계 올린다', () {
+      final general = ShutterCalculator.partsComparison(8000, 2000).first;
+      expect(general.rollPipe, '8인치');
+      expect(general.motor, 'KEM-400');
+    });
+  });
 }

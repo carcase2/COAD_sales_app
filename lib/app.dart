@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coad_customer_calls/features/auth/login_screen.dart';
 import 'package:coad_customer_calls/features/main/main_tab_screen.dart';
 import 'package:coad_customer_calls/services/notification_service.dart';
@@ -56,11 +58,48 @@ class CoadCustomerCallsApp extends ConsumerWidget {
   }
 }
 
-class _AuthGate extends ConsumerWidget {
+class _AuthGate extends ConsumerStatefulWidget {
   const _AuthGate();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends ConsumerState<_AuthGate> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_checkDeactivated()),
+    );
+  }
+
+  /// 저장된 로그인으로 열린 계정이 그 사이 사용 중지됐으면 로그인 화면으로 보낸다.
+  Future<void> _checkDeactivated() async {
+    final out = await ref
+        .read(authControllerProvider.notifier)
+        .logoutIfDeactivated();
+    if (!out) return;
+    final nav = NotificationService.navigatorKey.currentState;
+    if (nav == null || !nav.mounted) return;
+    nav.popUntil((route) => route.isFirst);
+    await showDialog<void>(
+      context: nav.context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('로그아웃되었습니다'),
+        content: const Text('사용이 중지된 계정입니다. 관리자에게 문의하세요.'),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('확인'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final loggedIn = ref.watch(
       authControllerProvider.select((user) => user != null),
     );

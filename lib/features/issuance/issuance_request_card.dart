@@ -112,7 +112,7 @@ class IssuanceRequestCard extends StatelessWidget {
         ? '부분발급'
         : statusLabel(textOf('status'), isCompleted: row.isCompleted);
     final extra = isTax
-        ? '품목: ${textOf('item_name').isEmpty ? '-' : textOf('item_name')} · 총액: ${formatWon(textOf('total_amount'))}'
+        ? '품목: ${textOf('item_name').isEmpty ? '-' : textOf('item_name')} · ${row.isPartialAmountRequest ? '이번 요청: ${formatWon('${row.requestTotal}')} (전체 ${formatWon(textOf('total_amount'))})' : '총액: ${formatWon(textOf('total_amount'))}'}'
         : '계약금액: ${formatWon(textOf('contract_amount'))}';
     final bondType = textOf('bond_type');
     final bondTypeChip = !isTax && bondType.isNotEmpty
@@ -122,6 +122,8 @@ class IssuanceRequestCard extends StatelessWidget {
         ? ' · ${row.remainingPct.round()}% 남음'
         : row.isLeftoverRequest
         ? ' · 잔여분 ${num.tryParse('${row.issue?['percentage']}')?.round() ?? 0}% 요청 (${row.issuedPct.round()}% 발급됨)'
+        : row.isPartialAmountRequest
+        ? ' · ${row.requestPct.round()}% 요청'
         : '';
     final requestStepText = row.isPartial
         ? '부분 발급'

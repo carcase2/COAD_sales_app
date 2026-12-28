@@ -150,7 +150,7 @@ class NotificationService {
 
   static const String _androidChannelCallDesc = '새 통화 접수 알림';
   static const String _androidChannelIssuanceDesc = '세금계산서/이행증권 발급 알림';
-  static const String _androidChannelScheduleDesc = '본사일반·대구지사 일정 변경 알림';
+  static const String _androidChannelScheduleDesc = '본사일반·영남지사 일정 변경 알림';
   static const String _androidChannelAsDueDesc =
       '매일 오전 9시·오후 1시·오후 6시 오늘·지난 방문/발송 예정';
   static const String _androidChannelAsFeedbackDesc =
@@ -684,8 +684,8 @@ class NotificationService {
     }
     if (title.isEmpty && body.isEmpty) {
       if (_isDaeguScheduleNotification(data)) {
-        title = (data['title'] ?? '[대구지사] 일정').toString();
-        body = (data['body'] ?? '알림을 탭하면 대구지사 일정으로 이동합니다.').toString();
+        title = (data['title'] ?? '[영남지사] 일정').toString();
+        body = (data['body'] ?? '알림을 탭하면 영남지사 일정으로 이동합니다.').toString();
       } else if (_isGeneralScheduleNotification(data)) {
         title = (data['title'] ?? '[본사일반] 일정').toString();
         body = (data['body'] ?? '알림을 탭하면 본사일반 일정으로 이동합니다.').toString();

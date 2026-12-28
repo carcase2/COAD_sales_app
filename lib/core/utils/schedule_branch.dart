@@ -12,7 +12,7 @@ enum ScheduleBranch {
 extension ScheduleBranchX on ScheduleBranch {
   String get title => switch (this) {
         ScheduleBranch.headOffice => '본사일반',
-        ScheduleBranch.daegu => '대구지사',
+        ScheduleBranch.daegu => '영남지사',
       };
 
   String get scheduleTable => switch (this) {
@@ -47,7 +47,7 @@ extension ScheduleBranchX on ScheduleBranch {
         ScheduleBranch.headOffice =>
           '본사일반은 본사 영업·관리자만 이용할 수 있습니다.',
         ScheduleBranch.daegu =>
-          '대구지사 일정은 대구지사장·관리자, 또는 영업 대구 지사장만 이용할 수 있습니다.',
+          '영남지사 일정은 관리자 또는 영업 영남 지사장·센터장만 이용할 수 있습니다.',
       };
 
   /// `schedule_notification_log.branch` 값.

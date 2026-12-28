@@ -70,6 +70,26 @@ class IssuanceRequestRow {
     return (100 - first).round().clamp(0, 100);
   }
 
+  /// 세금계산서 이번 요청 비율(%). 요청 이력이 없으면 계산서 비율.
+  double get requestPct {
+    double? pct(Object? v) => num.tryParse('${v ?? ''}')?.toDouble();
+    final fromIssue = pct(issue?['percentage']);
+    if (fromIssue != null) return fromIssue;
+    final fromMaster = pct(master['percentage']) ?? 100;
+    return fromMaster == 0 ? 100 : fromMaster;
+  }
+
+  /// 이번 요청 금액 = 계산서 총액 × 요청 비율 (인트라넷 `getRequestRowView`).
+  /// 첫 긴급 요청은 이력에 전체 금액이 저장돼 있어 이력 금액을 쓰지 않는다.
+  int get requestTotal {
+    final total = num.tryParse('${master['total_amount'] ?? ''}') ?? 0;
+    return (total * requestPct / 100).round();
+  }
+
+  /// 계산서 전체가 아니라 일부만 요청한 건.
+  bool get isPartialAmountRequest =>
+      domain == IssuanceDomain.taxInvoice && isRequest && requestPct < 100;
+
   DateTime get createdAt {
     final raw = issue?['created_at'] ?? master['created_at'];
     return DateTime.tryParse((raw ?? '').toString()) ??

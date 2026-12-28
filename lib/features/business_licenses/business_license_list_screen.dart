@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:coad_customer_calls/core/utils/korean_network_error.dart';
 import 'package:coad_customer_calls/core/widgets/app_async_states.dart';
 import 'package:coad_customer_calls/core/widgets/cached_app_image.dart';
+import 'package:coad_customer_calls/core/widgets/search_highlight_text.dart';
 import 'package:coad_customer_calls/data/business_license_repository.dart';
 import 'package:coad_customer_calls/features/business_licenses/business_license_detail_screen.dart';
 import 'package:coad_customer_calls/features/business_licenses/nts_status_badge.dart';
@@ -417,8 +418,9 @@ class _BusinessLicenseListScreenState
               title: Row(
                 children: [
                   Flexible(
-                    child: Text(
-                      l.displayName,
+                    child: SearchHighlightText(
+                      text: l.displayName,
+                      query: _queryCtrl.text,
                       style: const TextStyle(fontWeight: FontWeight.w800),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -430,8 +432,9 @@ class _BusinessLicenseListScreenState
                   ],
                 ],
               ),
-              subtitle: Text(
-                [
+              subtitle: SearchHighlightText(
+                query: _queryCtrl.text,
+                text: [
                   if (l.bizNo.isNotEmpty) l.bizNoText,
                   if (l.representative.isNotEmpty) '대표 ${l.representative}',
                   if (l.address.isNotEmpty) l.address,
