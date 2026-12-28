@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { GoogleAuth } from 'https://esm.sh/google-auth-library@9'
 
-/** 앱 권한과 동일: 대구지사장·관리자 그룹, 영업+영남(대구)+지사장·센터장 (+ role=admin) */
+/** 앱 권한과 동일: 대구지사장·관리자 그룹, 영남(대구) 지사장·센터장(부서 무관) (+ role=admin) */
 const ALLOWED_GROUP_NAMES = ['대구지사장', '관리자']
 
 type PushUser = {
@@ -61,7 +61,7 @@ function buildDataBody(body: string): string {
 }
 
 /**
- * 영남지사(대구) FCM — 대구지사장·관리자 그룹, 영업+영남(대구)+지사장·센터장, role=admin
+ * 영남지사(대구) FCM — 대구지사장·관리자 그룹, 영남(대구) 지사장·센터장(부서 무관), role=admin
  * users.fcm_token 유무와 무관 (기기별 토큰은 user_push_tokens에서 조회)
  */
 async function resolveDaeguSchedulePushRecipients(
@@ -84,14 +84,13 @@ async function resolveDaeguSchedulePushRecipients(
     const title = (row.title ?? '').toString().trim()
     const branchCode = (branch?.code ?? '').toString().trim()
     const branchName = (branch?.name ?? '').toString().trim()
-    const isSalesDaeguManager =
-      groupName === '영업' &&
+    const isDaeguBranchHead =
       (title === '지사장' || title === '센터장') &&
       (branchCode === 'daegu' || branchName.includes('영남') || branchName.includes('대구'))
     const allowed =
       role === 'admin' ||
       ALLOWED_GROUP_NAMES.includes(groupName) ||
-      isSalesDaeguManager
+      isDaeguBranchHead
     if (!allowed) continue
 
     const id = (row.id ?? '').toString()
