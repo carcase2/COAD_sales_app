@@ -1,5 +1,6 @@
 -- 고수 사이트 홈페이지 문의(gosu_sites)가 새로 들어오면 전화 접수처럼 FCM 푸시.
 -- 1) coad-gosu-followup 동기화를 5분마다(07~22시 KST) 부른다 — 새 문의가 DB에 들어오도록.
+--    (간격은 20261229221500 에서 15분으로 바꿨다. 이 파일을 다시 돌리면 그 파일도 이어서 돌린다.)
 -- 2) gosu_sites INSERT 시 notify-gosu-reception 함수(table=gosu_sites)를 부른다.
 --
 -- 사전 준비(마이그레이션 밖, 토큰은 저장소에 두지 않는다):
