@@ -125,9 +125,9 @@ async function assigneeChoices(admin: SupabaseClient): Promise<Array<{ email: st
   return people
 }
 
-/** 연구소 웹 빠른 추가가 쓰는 기본 프로젝트. 없으면 null (프로젝트 없이 만든다). */
+/** 연구소 웹 빠른 추가가 쓰는 기본 프로젝트. 다른 부서도 같은 이름을 만들 수 있어 가장 먼저 만든 연구소 것을 쓴다. 없으면 null. */
 async function dailyProjectId(admin: SupabaseClient): Promise<string | null> {
-  const { data } = await admin.from('projects').select('id').eq('name', '일일업무').limit(1)
+  const { data } = await admin.from('projects').select('id').eq('name', '일일업무').order('created_at').limit(1)
   return ((data?.[0] as { id?: string } | undefined)?.id ?? null) || null
 }
 

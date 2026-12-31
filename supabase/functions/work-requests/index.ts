@@ -14,6 +14,7 @@ import {
   requestTargets,
   seesAllRequestGroups,
 } from './model.ts'
+import { groupNamesOf, joinedGroupName } from '../_shared/work_groups.ts'
 
 // 부서 사이 업무 요청. COAD_home /api/work-request 와 같은 work_requests 표·규칙을 쓴다.
 // 그룹이 있는 활성 계정이면 누구나 쓴다 (업무관리 탭과 달리 연구소만이 아니다).
@@ -55,16 +56,15 @@ async function actorOf(admin: SupabaseClient, userId: string): Promise<Actor | n
   return {
     id: String(row.id),
     name: (row.name ?? '').toString().trim() || String(row.id),
-    groupName: groupName(row.groups),
+    groupName: joinedGroupName(groupName(row.groups)),
   }
 }
 
 async function allGroups(admin: SupabaseClient): Promise<string[]> {
   const { data, error } = await admin.from('groups').select('name').order('name')
   if (error) throw error
-  return ((data ?? []) as Array<{ name?: string }>)
-    .map((row) => (row.name ?? '').toString().trim())
-    .filter(Boolean)
+  const names = ((data ?? []) as Array<{ name?: string }>).map((row) => joinedGroupName((row.name ?? '').toString()))
+  return [...new Set(names.filter(Boolean))]
 }
 
 function asRow(raw: Record<string, unknown>): RequestRow {
@@ -74,8 +74,8 @@ function asRow(raw: Record<string, unknown>): RequestRow {
     id: text(raw.id),
     title: text(raw.title),
     detail: text(raw.detail),
-    from_group: text(raw.from_group),
-    to_group: text(raw.to_group),
+    from_group: joinedGroupName(text(raw.from_group)),
+    to_group: joinedGroupName(text(raw.to_group)),
     requester_name: text(raw.requester_name),
     requester_user_id: text(raw.requester_user_id),
     due_date: due ? due.slice(0, 10) : null,
@@ -124,10 +124,10 @@ async function visibleRows(admin: SupabaseClient, actor: Actor): Promise<Request
     if (error) throw error
     return ((data ?? []) as Array<Record<string, unknown>>).map(asRow)
   }
-  const group = actor.groupName
+  const group = groupNamesOf(actor.groupName)
   const [sent, received] = await Promise.all([
-    admin.from('work_requests').select(COLUMNS).eq('from_group', group).order('created_at', { ascending: false }).limit(200),
-    admin.from('work_requests').select(COLUMNS).eq('to_group', group).order('created_at', { ascending: false }).limit(200),
+    admin.from('work_requests').select(COLUMNS).in('from_group', group).order('created_at', { ascending: false }).limit(200),
+    admin.from('work_requests').select(COLUMNS).in('to_group', group).order('created_at', { ascending: false }).limit(200),
   ])
   if (sent.error) throw sent.error
   if (received.error) throw received.error
@@ -184,7 +184,7 @@ serve(async (req) => {
       if (!actor.groupName) return json({ ok: false, error: '부서가 없어 요청할 수 없습니다.' }, 400)
       const title = (body.title ?? '').toString().trim()
       const detail = (body.detail ?? '').toString().trim()
-      const toGroup = (body.toGroup ?? '').toString().trim()
+      const toGroup = joinedGroupName((body.toGroup ?? '').toString())
       const priority = (body.priority ?? '보통').toString().trim() || '보통'
       const due = cleanDate(body.dueDate)
       const invalid = validText(title, detail)
