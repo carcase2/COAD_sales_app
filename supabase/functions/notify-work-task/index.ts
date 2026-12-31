@@ -40,6 +40,13 @@ function groupName(groups: unknown): string {
   return ((groups as { name?: string }).name ?? '').toString().trim()
 }
 
+/** 알림 받는 사람이 연구소·관리자뿐이라 연구소 업무만 알린다. */
+async function labDepartmentId(admin: SupabaseClient): Promise<string> {
+  const { data, error } = await admin.from('departments').select('id').eq('name', '연구소').limit(1)
+  if (error) throw error
+  return ((data?.[0] as { id?: string } | undefined)?.id ?? '').toString()
+}
+
 async function claimDedupe(admin: SupabaseClient, key: string): Promise<boolean> {
   const { error } = await admin.from('work_push_dedup').insert({ dedupe_key: key })
   if (!error) return true
@@ -378,6 +385,10 @@ serve(async (req) => {
     if (currentError) throw currentError
     if (!current) return json({ success: true, skipped: 'deleted' })
     const task = current as Record<string, unknown>
+    // 인트라넷에서 다른 부서도 업무를 쓴다. 그 업무의 제목이 연구소 휴대폰에 뜨지 않게 한다.
+    if ((task.department_id ?? '').toString() !== (await labDepartmentId(admin))) {
+      return json({ success: true, skipped: 'not-lab-task' })
+    }
     if (kind === 'status') {
       if ((task.status_id ?? '').toString() !== (record.status_id ?? '').toString()) {
         return json({ success: true, skipped: 'superseded' })
