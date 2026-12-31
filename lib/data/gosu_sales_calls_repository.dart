@@ -355,7 +355,9 @@ class GosuSalesCallsRepository {
       final byGroup = await _client
           .from('users')
           .select('name, is_active, group_id')
-          .inFilter('group_id', groupIds);
+          .inFilter('group_id', groupIds)
+          // 부서가 자동문의고수여도 인트라넷 관리자 화면에서 켠 사람만 나온다.
+          .eq('gosu_reception_assignee', true);
       for (final u in byGroup.whereType<Map>()) {
         if (u['is_active'] == false) continue;
         final name = (u['name'] ?? '').toString().trim();
