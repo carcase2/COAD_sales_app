@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { GoogleAuth } from 'https://esm.sh/google-auth-library@9'
 import { requestPush, type RequestRecord } from './message.ts'
+import { joinedGroupName } from '../_shared/work_groups.ts'
 
 // work_requests 트리거(trg_notify_work_request)가 부른다. 앱·웹 어디서 바꿔도 같이 알린다.
 
@@ -47,7 +48,7 @@ async function groupUsers(admin: SupabaseClient, group: string, excludeUserId: s
   for (const row of (data ?? []) as Array<Record<string, unknown>>) {
     const id = (row.id ?? '').toString()
     if (!id || id === excludeUserId) continue
-    if (groupName(row.groups) !== group) continue
+    if (joinedGroupName(groupName(row.groups)) !== joinedGroupName(group)) continue
     users.push({ id, fcm_token: (row.fcm_token ?? null) as string | null })
   }
   return users
